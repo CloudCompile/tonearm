@@ -10,6 +10,21 @@ ESPHome firmware and support configs for running a **Tidbyt Gen 2 (ESP32)** as a
 
 The main production configuration is **`tidbyt-minimal-a2dp.yaml`** (ESPHome node name kept for OTA/device identity continuity).
 
+## Secrets (required before building)
+
+Every config here reads its API key from `!secret tonearm_key`, so the key is
+never committed. Create `firmware/tidbyt-nowplaying/secrets.yaml` (gitignored,
+see `.gitignore` → `firmware/**/secrets.yaml`) with the scoped key you minted
+(`python -m tonearm keys add tidbyt --scopes read,write --rate 120`):
+
+```yaml
+tonearm_key: "toneark_<your scoped key>"
+```
+
+If a config is built without that entry, ESPHome fails at parse time with
+`Could not find secret tonearm_key` — which is the intended behaviour: there is
+no default key in this repository.
+
 > **Build environment:** use **ESPHome 2025.8.0** (validated for this HUB75 + Arduino + I2S media stack). Prefer building/flashing workflows in an **e2b sandbox** (see repo `AGENTS.md`) rather than on the production VPS.
 
 ## Current behavior (main firmware, 0.4.27 line)

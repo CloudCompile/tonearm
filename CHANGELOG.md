@@ -10,6 +10,35 @@ Release notes for each version are drafted by `scripts/release_notes.py`
 
 ## [Unreleased]
 
+### Security
+- **Webhook egress guard**: a hook URL that resolves to loopback, link-local,
+  RFC1918/CGNAT, multicast or a reserved address is refused at creation *and*
+  at every delivery, and redirects are re-checked hop by hop — the hook list
+  can no longer be used to POST into the machine (Chrome CDP on 9222, cloud
+  metadata, the LAN). Home-lab receivers opt in with
+  `TONEARM_WEBHOOKS_ALLOW_PRIVATE=1` (`tonearm/webhooks.py`).
+- **Invite links no longer follow the Host header**: `POST /api/party` and
+  rotate-invite build `invite_url`/`invite_path` from `TONEARM_PUBLIC_URL`,
+  the relative path, or nothing — a forwarded foreign Host can no longer aim
+  a shared invite at another domain (`tonearm/routes/party.py`).
+- **A removed party guest stays removed**: revoking a guest rotates the
+  invite (existing guests keep their keys) and the response carries the new
+  one, so the old link cannot be replayed to rejoin
+  (`DELETE /api/party/{id}/guests/{id}`).
+- **No API keys in the tree**: the Tidbyt firmware now reads
+  `!secret tonearm_key` (see `firmware/tidbyt-nowplaying/README.md`) and
+  `serial.html` asks for the key once and keeps it in `localStorage` instead
+  of shipping a default.
+- **Access log redaction**: `?api_key=` values are rewritten to
+  `api_key=[REDACTED]` before uvicorn's access log formats the line.
+- **Response hardening**: `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a
+  `frame-ancestors 'none'` CSP on every HTML surface.
+- **Validated library resources**: `{resource}` is checked in all three
+  library handlers, so `../me` cannot walk out of `/v1/me/library/`; the
+  demo's queue and lyric renderers escape before `innerHTML`; a failed
+  firmware-file fetch answers 502 instead of a bare 500.
+
 ### Added
 - **Listening parties** (#49, #123–#125): invite-only party queue on the one
   session. The host creates an invite (`POST /api/party`), guests join at

@@ -89,8 +89,12 @@ async def proxy_file(url: str):
     p = urlparse(url)
     if p.scheme not in ("http", "https") or p.netloc not in ALLOWED_HOSTS:
         raise HTTPException(400, "host not allowed")
+    import urllib.error
     import urllib.request
-    up = urllib.request.urlopen(url, timeout=60)
+    try:
+        up = urllib.request.urlopen(url, timeout=60)
+    except Exception as e:            # upstream down, 404, DNS, timeout
+        raise HTTPException(502, f"file host unreachable: {str(e)[:160]}")
 
     def gen():
         try:

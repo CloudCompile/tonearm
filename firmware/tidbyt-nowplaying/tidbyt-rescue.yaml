@@ -3,7 +3,7 @@
 
 substitutions:
   tonearm_base: "http://20.221.210.24/tidbyt-relay"
-  tonearm_key: "toneark_zmrFj8aKqstK5zlxwJ3wx5VgIk9E4NcV"
+  tonearm_key: !secret tonearm_key
   playlist_1_id: "p.0YU08k07L9"
   playlist_2_id: "p.KoKOBXDS3Wm3o9P"
 
@@ -33,7 +33,7 @@ esp32:
     type: arduino
   # Serial logs report a 4MB chip. Use the verified 4MB-compatible dual OTA
   # table; do not flash the 8MB table onto this hardware.
-  partitions: /home/user/tonearm/firmware/tidbyt-nowplaying/dual_ota.csv
+  partitions: dual_ota.csv
 
 
 external_components:

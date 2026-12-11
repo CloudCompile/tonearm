@@ -136,6 +136,12 @@ class Config:
                                                 "3"))
     webhook_park_s: float = float(os.environ.get("TONEARM_WEBHOOK_PARK_S",
                                                  "900"))
+    # Egress guard: a hook URL that resolves to loopback, link-local, RFC1918,
+    # carrier-grade NAT or an unspecified/reserved address is refused at
+    # creation and at delivery time (DNS can move). Set this to 1 only when
+    # the receivers genuinely live on your own LAN.
+    webhook_allow_private: bool = os.environ.get(
+        "TONEARM_WEBHOOKS_ALLOW_PRIVATE", "0") == "1"
 
     def webhooks_config_path(self):
         return (os.environ.get("TONEARM_WEBHOOKS_FILE")
@@ -198,6 +204,12 @@ class Config:
     # Invite-only party queue; requires the store and uses separate guest
     # credentials that never grant access to the rest of the API.
     party_enabled: bool = os.environ.get("TONEARM_PARTY", "0") == "1"
+    # Absolute origin the app is reachable at (e.g. https://music.example.net,
+    # the tailscale funnel URL). Invite links are built from THIS, never from
+    # the request Host header — a forwarded foreign Host must not be able to
+    # point a shared invite at somebody else's domain. Empty = the API answers
+    # with a relative invite_path and leaves the origin to the client.
+    public_url: str = os.environ.get("TONEARM_PUBLIC_URL", "").rstrip("/")
     # How often (seconds) the background library snapshot walk runs. The walk
     # is ~1 eval/page of ~100 songs — slow cadence by design, skipped while
     # the watchdog reports a renderer stall.

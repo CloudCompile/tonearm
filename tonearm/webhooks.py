@@ -29,10 +29,12 @@ Event types are stable strings (see `EVENT_TYPES`); a hook with an empty
 import hashlib
 import heapq
 import hmac
+import ipaddress
 import json
 import logging
 import os
 import secrets
+import socket
 import threading
 import time
 import urllib.error
@@ -154,6 +156,53 @@ def _validate_url(url):
     return url
 
 
+def _assert_public_target(url):
+    """Egress guard: refuse a hook URL that resolves anywhere but the public
+    internet.
+
+    A hook URL is caller-supplied (any write-scope key can create one) and this
+    process sits next to a Chrome renderer holding a signed-in session, so an
+    unchecked URL turns the hook list into an internal request primitive: the
+    loopback DevTools port, cloud metadata, RFC1918 and CGNAT hosts. Checked at
+    creation AND at delivery, because DNS can move after a hook is stored.
+    Set TONEARM_WEBHOOKS_ALLOW_PRIVATE=1 for receivers that really are on the
+    LAN."""
+    if config.webhook_allow_private:
+        return url
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ""
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        # Unresolvable now is not proof of anything: the delivery-time check
+        # re-resolves before every attempt, so a name that starts pointing at
+        # the loopback interface later is still refused then.
+        return url
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global:
+            raise ValueError(
+                f"url host {host!r} resolves to a non-public address ({ip}) — "
+                "set TONEARM_WEBHOOKS_ALLOW_PRIVATE=1 to allow LAN receivers")
+    return url
+
+
+class _EgressGuardedRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow a couple of hops, but only onto public targets: a receiver (or
+    anything that answers in its place) must not be able to bounce the POST
+    onto the loopback interface."""
+
+    max_redirections = 3
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _assert_public_target(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_EgressGuardedRedirect)
+
+
 # ------------------------------------------------------------- registry
 # The hook list + per-hook delivery stats. Persisted atomically as 0600 JSON;
 # the stats are process-local (they reset on restart, like the pending heap).
@@ -259,7 +308,7 @@ class WebhookRegistry:
     # -- writes --
 
     def add(self, url, events=None, secret=None, enabled=True):
-        url = _validate_url(url)
+        url = _assert_public_target(_validate_url(url))
         events = _normalize_events(events)
         secret = secret or None
         with self._lock:
@@ -284,7 +333,7 @@ class WebhookRegistry:
             if hook is None:
                 return None
             if url is not None:
-                hook["url"] = _validate_url(url)
+                hook["url"] = _assert_public_target(_validate_url(url))
             if events is not None:
                 hook["events"] = _normalize_events(events)
             if secret is not None:
@@ -526,7 +575,8 @@ class DeliveryWorker(threading.Thread):
         req = urllib.request.Request(hook["url"], data=body, method="POST",
                                      headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            _assert_public_target(hook["url"])     # DNS may have moved
+            with _OPENER.open(req, timeout=timeout) as r:
                 r.read(1024)                  # drain; receivers may not care
                 return r.status, None
         except urllib.error.HTTPError as e:

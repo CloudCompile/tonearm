@@ -382,12 +382,20 @@ class PartyVote(_PassThrough):
 class PartyAction(_PassThrough):
     ok: bool
     detail: str | None = None
+    # present when the action rotated the invite (removing a guest does)
+    invite: str | None = None
+    invite_path: str | None = None
+    invite_url: str | None = None
 
 
 class PartyCreateResult(_PassThrough):
     party_id: str
     invite: str
     party_key: str
+    # invite_path is always site-relative; invite_url is that same path made
+    # absolute only when TONEARM_PUBLIC_URL is configured, and sits in the
+    # frozen schema unchanged otherwise (a relative value, not a broken one)
+    invite_path: str
     invite_url: str
     name: str
 

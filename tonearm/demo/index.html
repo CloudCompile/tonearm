@@ -93,6 +93,10 @@
 
 <script>
 const $ = id => document.getElementById(id);
+// Track titles and lyrics come from Apple's metadata, not from us —
+// escape them before they reach innerHTML.
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = ms => { if (ms == null) return '0:00';
   const s = Math.round(ms/1000);
   return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
@@ -115,7 +119,7 @@ function render(d) {
   if (d.volume != null) $('vol').value = d.volume;
   if (d.queue) {
     $('queue').innerHTML = d.queue.map(t =>
-      `<div class="${t.title === d.title ? 'now' : ''}">${t.title || t.id}</div>`).join('');
+      `<div class="${t.title === d.title ? 'now' : ''}">${esc(t.title || t.id)}</div>`).join('');
   }
 }
 
@@ -219,7 +223,7 @@ async function loadLyrics(id) {
 function renderLyrics() {
   if (!lines.length) return;
   $('lyrics').innerHTML = lines.map(l =>
-    `<div>${l.text || '♪'}</div>`).join('');
+    `<div>${esc(l.text || '♪')}</div>`).join('');
 }
 
 // render loop: recompute the active line at animation pace; touch the DOM
