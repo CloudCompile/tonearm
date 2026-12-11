@@ -453,6 +453,11 @@ app.include_router(serial_bridge_router)  # /serial-ws + /api/device/serial/* (p
 app.include_router(batch_routes.router, prefix="/api")
 app.include_router(device_routes.router, prefix="/api")
 app.include_router(party_routes.router, prefix="/api")
+if config.mock_enabled:
+    # break-ui fixtures: mock mode only, never in a production process
+    from .routes import dev as dev_routes
+    app.include_router(dev_routes.router, prefix="/api")
+
 
 
 @app.get("/party", include_in_schema=False)
