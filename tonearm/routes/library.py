@@ -27,10 +27,18 @@ RESOURCES = {"songs", "albums", "artists", "playlists", "music-videos"}
 # resource type"); stations exist only in the catalog.
 
 
-def _path(resource, limit, offset, term=None, extend=None):
+def _resource(resource):
+    """Every handler validates the path segment: `resource` is interpolated
+    into the upstream amp-api path, and an unchecked "../me" walks out of
+    /v1/me/library/ (~F-005)."""
     if resource not in RESOURCES:
         raise HTTPException(404, f"unknown library resource {resource!r}. "
                                  f"Valid: {sorted(RESOURCES)}")
+    return resource
+
+
+def _path(resource, limit, offset, term=None, extend=None):
+    _resource(resource)
     q = f"limit={min(limit, 100)}&offset={offset}"
     if term:
         q += "&term=" + urllib.parse.quote(term)
@@ -91,18 +99,6 @@ def library_diff(since: float = 0.0, what: str = "all",
         raise ApiError(501, "store_disabled", str(e))
 
 
-def _path(resource, limit, offset, term=None, extend=None):
-    if resource not in RESOURCES:
-        raise HTTPException(404, f"unknown library resource {resource!r}. "
-                                 f"Valid: {sorted(RESOURCES)}")
-    q = f"limit={min(limit, 100)}&offset={offset}"
-    if term:
-        q += "&term=" + urllib.parse.quote(term)
-    if extend:
-        q += "&extend=" + urllib.parse.quote(extend)
-    return f"/v1/me/library/{resource}?{q}"
-
-
 @router.get("/search", response_model=dict[str, list[ItemRow]])
 def library_search(term: str, limit: int = 25):
     """Search YOUR library across songs/albums/artists/playlists."""
@@ -150,6 +146,7 @@ def list_resource(resource: str, limit: int = 100, offset: int = 0,
 @router.get("/{resource}/{resource_id}", response_model=LibraryItem)
 def get_resource(resource: str, resource_id: str):
     """One library item, with its relationships (e.g. an album's track list)."""
+    _resource(resource)
     try:
         data = mk.api_music(f"/v1/me/library/{resource}/{resource_id}")
         items = data.get("data", [])
@@ -170,6 +167,7 @@ def get_resource(resource: str, resource_id: str):
 def get_relationship(resource: str, resource_id: str, relationship: str,
                      limit: int = 100, offset: int = 0):
     """A relationship collection, e.g. /library/albums/{id}/tracks."""
+    _resource(resource)
     try:
         data = mk.api_music(
             f"/v1/me/library/{resource}/{resource_id}/{relationship}"

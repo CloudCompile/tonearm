@@ -32,7 +32,8 @@ STATUS_CODES = {
 # default human hints when the raised exception has no detail
 STATUS_HINTS = {
     400: "check the parameters — the hint names the problem when known",
-    401: "pass 'Authorization: Bearer <key>' (or ?api_key= for EventSource)",
+    401: "pass 'Authorization: Bearer <key>' (or ?api_key= for clients that "
+         "cannot send headers)",
     404: "no such resource or route",
     429: "slow down — retry after the delay stated in Retry-After",
     500: "something broke server-side — check the server log",

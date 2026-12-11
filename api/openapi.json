@@ -1831,6 +1831,39 @@
       ],
       "title": "Detail"
      },
+     "invite": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Invite"
+     },
+     "invite_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Invite Path"
+     },
+     "invite_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Invite Url"
+     },
      "ok": {
       "title": "Ok",
       "type": "boolean"
@@ -1861,6 +1894,10 @@
       "title": "Invite",
       "type": "string"
      },
+     "invite_path": {
+      "title": "Invite Path",
+      "type": "string"
+     },
      "invite_url": {
       "title": "Invite Url",
       "type": "string"
@@ -1882,6 +1919,7 @@
      "party_id",
      "invite",
      "party_key",
+     "invite_path",
      "invite_url",
      "name"
     ],

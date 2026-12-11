@@ -3,6 +3,7 @@ logged-in web player session."""
 import asyncio
 import logging
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 
@@ -30,6 +31,39 @@ logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
 log = logging.getLogger("tonearm")
+
+# The app's own pages are hand-written HTML with inline scripts, so the CSP
+# cannot drop 'unsafe-inline'; everything else is locked to the origin, with
+# artwork allowed from Apple's image hosts. frame-ancestors 'none' is the one
+# that matters: every console here can drive writes.
+CSP = ("default-src 'self'; "
+       "script-src 'self' 'unsafe-inline'; "
+       "style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data: https:; "
+       "media-src 'self' blob:; "
+       "font-src 'self' data:; "
+       "connect-src 'self' ws: wss:; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; "
+       "object-src 'none'")
+
+
+class _RedactApiKey(logging.Filter):
+    """Keep a working key out of the access log.
+
+    Uvicorn prints the whole request target, and the streaming routes
+    legitimately carry ?api_key= — so the value is rewritten before the record
+    is formatted. A key at rest in a log file is a leaked key."""
+    _RE = re.compile(r"(api_key=)[^&\s\"']+")
+
+    def filter(self, record):
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                self._RE.sub(r"\1[REDACTED]", a) if isinstance(a, str) else a
+                for a in record.args)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_RedactApiKey())
 
 
 @asynccontextmanager
@@ -288,13 +322,19 @@ async def auth_guard(request: Request, call_next):
     if presented.startswith("Bearer "):
         presented = presented[7:]
     else:
+        # The query dialect stays, because two first-class clients cannot send
+        # headers: EventSource in the PWA, and ESPHome's http_request on the
+        # Tidbyt firmware. What changed is the logging side: _RedactApiKey
+        # keeps the value out of the access log, so a query key is no longer a
+        # key at rest in `docker logs` (~F-003). Prefer the header elsewhere.
         presented = request.query_params.get("api_key", "")
     identity = keys_mod.registry.resolve(presented)
     if identity is None:
         return JSONResponse(status_code=401, content={
             "error": {"code": "unauthorized",
                       "hint": "pass 'Authorization: Bearer <key>' "
-                              "(or ?api_key= for EventSource)"}})
+                              "(or ?api_key= for clients that cannot send "
+                              "headers)"}})
     # per-key rate ceiling (#116) — the master is never limited
     ok, retry = keys_mod.limiter.check(identity)
     if not ok:
@@ -354,6 +394,20 @@ async def deprecation_guard(request: Request, call_next):
             deprecate.stamp(response, path, SURFACE)
         except Exception:
             pass
+    return response
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Defence in depth on every response, and the framing refusal every page
+    here needs (~F-008): /bench can delete playlists and run sweeps."""
+    response = await call_next(request)
+    headers = response.headers
+    headers.setdefault("X-Content-Type-Options", "nosniff")
+    headers.setdefault("Referrer-Policy", "no-referrer")
+    headers.setdefault("X-Frame-Options", "DENY")
+    if headers.get("content-type", "").startswith("text/html"):
+        headers.setdefault("Content-Security-Policy", CSP)
     return response
 
 

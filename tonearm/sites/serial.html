@@ -45,8 +45,15 @@
 
 <script>
 const WS_URL = "wss://" + location.host + "/serial-ws";
+// The API key never ships in this file. ?key= in the URL wins; otherwise the
+// browser keeps it in localStorage after the first prompt.
 const KEY = new URLSearchParams(location.search).get("key") ||
-            "toneark_zmrFj8aKqstK5zlxwJ3wx5VgIk9E4NcV";
+            localStorage.getItem("tonearm_key") || "";
+if (!KEY) {
+  const k = (prompt("tonearm API key (write scope) for this browser:") || "").trim();
+  if (k) { localStorage.setItem("tonearm_key", k); location.reload(); }
+}
+const AUTH = {"Authorization": "Bearer " + KEY};
 // Page token: ops addressed with {"for": TOKEN} run only on this page, so
 // stale tabs (possibly on other devices) can never steal them.
 const TOKEN = new URLSearchParams(location.search).get("v") || "anon";
@@ -64,8 +71,8 @@ function status(s) { $status.textContent = s; }
 function opmsg(s) { $op.textContent = s; }
 async function report(extra) {
   try {
-    await fetch(`/api/device/serial/results?api_key=${KEY}`, {
-      method: "POST", headers: {"Content-Type": "application/json"},
+    await fetch("/api/device/serial/results", {
+      method: "POST", headers: {...AUTH, "Content-Type": "application/json"},
       body: JSON.stringify(extra)});
   } catch (e) { /* best effort */ }
 }
@@ -115,7 +122,8 @@ async function pollOps() {
   if (busy || !port) return;
   let ops;
   try {
-    const r = await fetch(`/api/device/serial/ops?api_key=${KEY}&pop=1&token=${encodeURIComponent(TOKEN)}`);
+    const r = await fetch(`/api/device/serial/ops?pop=1&token=${encodeURIComponent(TOKEN)}`,
+                          {headers: AUTH});
     ops = (await r.json()).ops || [];
   } catch (e) { return; }
   for (const op of ops) { busy = true; try { await runOp(op); } finally { busy = false; } }
@@ -170,8 +178,8 @@ async function runOp(op) {
         await report({op, chip, flash_id: hex, flash_size: mb, ok: true});
       } else {
         opmsg("fetching firmware…");
-        const resp = await fetch(`/api/device/serial/file?api_key=${KEY}&url=`
-                                 + encodeURIComponent(op.url));
+        const resp = await fetch("/api/device/serial/file?url="
+                                 + encodeURIComponent(op.url), {headers: AUTH});
         if (!resp.ok) throw new Error("firmware fetch " + resp.status);
         const data = new Uint8Array(await resp.arrayBuffer());
         line("[flash] " + data.length + " bytes @ 0x" +

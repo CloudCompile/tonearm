@@ -32,6 +32,18 @@ def _enabled():
         raise HTTPException(501, "party mode requires TONEARM_STORE=1")
 
 
+def _invite_link(invite):
+    """The relative join path, plus an absolute URL only when the operator has
+    configured the public origin.
+
+    Never built from the request Host header: an invite is a bearer secret, and
+    a forwarded foreign Host must not be able to aim a link the host shares at
+    somebody else's domain. Without TONEARM_PUBLIC_URL the client fills in its
+    own origin — the one the host is actually looking at."""
+    path = f"/party/join?invite={quote(invite)}"
+    return path, (config.public_url + path if config.public_url else None)
+
+
 def _digest(secret):
     return hashlib.sha256(secret.encode()).hexdigest()
 
@@ -103,9 +115,10 @@ def create(body: PartyCreate, request: Request, response: Response):
     response.set_cookie(f"party_audio_{party_id}", party_key, httponly=True,
         secure=request.url.scheme == "https", samesite="lax",
         path=f"/api/party/{party_id}/audio", max_age=60 * 60 * 24)
-    root = str(request.base_url).rstrip("/")
+    invite_path, invite_url = _invite_link(invite)
     return {"party_id": party["id"], "invite": invite, "party_key": party_key,
-            "invite_url": root + f"/party/join?invite={invite}", "name": name}
+            "invite_path": invite_path, "invite_url": invite_url or invite_path,
+            "name": name}
 
 
 @router.get("/active", response_model=PartyState)
@@ -261,7 +274,17 @@ def revoke_guest(party_id: str, guest_id: str, request: Request):
         raise HTTPException(501, str(e))
     if not revoked:
         raise HTTPException(404, "active guest not found")
-    return {"ok": True}
+    # Rotating the shared invite is what makes a kick stick: the removed guest's
+    # key is dead, but the invite is a bearer secret they already hold, so
+    # leaving it valid let them rejoin and get a new one. Existing guests keep
+    # their keys — only the join link changes. The host gets the new one here.
+    invite = secrets.token_urlsafe(24)
+    if not store.party_rotate_invite(party_id, _digest(invite)):
+        raise HTTPException(409, "party closed before the invite could rotate")
+    invite_path, invite_url = _invite_link(invite)
+    return {"ok": True, "detail": "guest removed; the invite was rotated",
+            "invite": invite, "invite_path": invite_path,
+            "invite_url": invite_url or invite_path}
 
 
 @router.post("/{party_id}/close", response_model=PartyAction)
@@ -296,6 +319,12 @@ def rotate_invite(party_id: str, request: Request, response: Response):
         if not store.party_rotate_invite(party_id, _digest(invite)):
             raise HTTPException(404, "active party not found")
         store.party_rotate_guest_keys(party_id)
+        # Retire the old host row BEFORE minting the new one: party_join refuses
+        # a second active "Host", and rotate only clears non-host guests. This
+        # used to answer 409 "party guest limit reached" on every rotation.
+        old_host = store.party_host_guest_id(party_id)
+        if old_host:
+            store.party_guest_revoke(party_id, old_host)
         host_key = secrets.token_urlsafe(32)
         host_guest_id = "host_" + secrets.token_urlsafe(8)
         if not store.party_join(party_id, host_guest_id, _digest(host_key), "Host"):
@@ -305,13 +334,9 @@ def rotate_invite(party_id: str, request: Request, response: Response):
     response.set_cookie(f"party_audio_{party_id}", host_key, httponly=True,
         secure=request.url.scheme == "https", samesite="lax",
         path=f"/api/party/{party_id}/audio", max_age=60 * 60 * 24)
-    host_guest_id = store.party_host_guest_id(party_id)
-    if host_guest_id:
-        store.party_guest_revoke(party_id, host_guest_id)
-        store.party_join(party_id, host_guest_id, _digest(host_key), "Host")
-    root = str(request.base_url).rstrip("/")
+    invite_path, invite_url = _invite_link(invite)
     return {"party_id": party_id, "invite": invite, "party_key": host_key,
-            "invite_url": root + f"/party/join?invite={invite}",
+            "invite_path": invite_path, "invite_url": invite_url or invite_path,
             "name": party["name"]}
 
 
