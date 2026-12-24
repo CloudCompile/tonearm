@@ -199,18 +199,6 @@ Catalog Relationship
 
 Debug
 
-### `GET /api/dev/party-fixtures`
-
-List Party Fixtures
-
-### `POST /api/dev/party-fixtures`
-
-Seed Party Fixtures
-
-| Parameter | In | Required | Description |
-|---|---|---|---|
-| `set` | query | no |  |
-
 ### `GET /api/device/serial/console`
 
 Console

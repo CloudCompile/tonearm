@@ -135,6 +135,15 @@ class TestResolveMock(unittest.TestCase):
         self.assertFalse(out["executed"])
         self.assertIsNotNone(out["error"])
 
+    def test_malformed_row_without_id_is_reported(self):
+        from unittest import mock
+        with mock.patch.object(voice, "_search",
+                               return_value={"songs": [{"name": "No Id"}]}):
+            out = voice.resolve("play some No Id")
+        self.assertFalse(out["executed"])
+        self.assertIsNone(out["action"])
+        self.assertIn("no id", out["error"])
+
 
 class TestVoiceRoute(unittest.TestCase):
     """HTTP route through the real app in mock mode (no server socket)."""

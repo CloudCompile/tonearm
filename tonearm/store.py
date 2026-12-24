@@ -28,6 +28,9 @@ Schema (versioned via _meta.schema_version; migrate chain below):
           attributes TEXT,               -- raw Apple attributes JSON
           first_seen REAL, last_seen REAL, last_changed REAL)
   cursors(name TEXT PRIMARY KEY, value TEXT, updated_at REAL)
+  track_metadata(library_id TEXT PRIMARY KEY, source TEXT, source_id TEXT,
+                 genres TEXT, duration_ms INTEGER, path TEXT, raw TEXT,
+                 updated_at REAL)        -- Jellyfin/Plex bridge (#185)
 
 The `library` table holds the CURRENT known state with watermarks
 (first_seen / last_seen / last_changed), updated by the periodic snapshot

@@ -21,13 +21,13 @@ that buys nothing over a second process.
 ### 2. Memory reality
 
 Each instance is one Chrome (the music tab is the only page) + one Python
-process. On the 2-core/8 GB reference box a single instance idles around
-~400–600 MB (Chrome ~300–450 MB, Python ~80–120 MB). Two instances fit
-comfortably; the constraint is CPU during evals, not RAM — and two
-instances on one box contend for the same cores exactly as two tabs in one
-Chrome would, without the shared-lock coupling. The production guidance
-remains one instance per box when audio is on (each instance runs its own
-`parecord | ffmpeg` pipeline).
+process. We did not benchmark memory in this spike; the structural point
+is that two instances cost two Chrome renderers + two Python processes,
+which is roughly what two tabs in one Chrome cost, without the
+shared-lock coupling. The constraint on a small box is CPU during evals,
+not RAM — and each instance with audio on runs its own `parecord |
+ffmpeg` pipeline, so size the box for two capture pipelines before
+co-locating them.
 
 ### 3. Audio sink per account
 
@@ -63,8 +63,10 @@ python3 -m tonearm login
 TONEARM_PROFILE=~/.config/tonearm/chrome-profile-b \
 TONEARM_CDP_URL=http://127.0.0.1:9223 \
 TONEARM_PORT=8189 \
+TONEARM_AUDIO=1 \
 TONEARM_AUDIO_DISPLAY=:3 \
 TONEARM_AUDIO_SINK=tonearm_audio_b \
+TONEARM_STORE=1 \
 TONEARM_STORE_PATH=~/.local/share/tonearm-b/store.db \
 TONEARM_KEYS_FILE=~/.local/share/tonearm-b/keys.json \
 TONEARM_WEBHOOKS_FILE=~/.local/share/tonearm-b/webhooks.json \
@@ -77,8 +79,10 @@ python3 -m tonearm
 | `TONEARM_PROFILE` | `~/.config/tonearm/chrome-profile` | `~/.config/tonearm/chrome-profile-b` |
 | `TONEARM_CDP_URL` | `http://127.0.0.1:9222` | `http://127.0.0.1:9223` |
 | `TONEARM_PORT` | `8188` | `8189` |
+| `TONEARM_AUDIO` | `1` | `1` |
 | `TONEARM_AUDIO_DISPLAY` | `:2` | `:3` |
 | `TONEARM_AUDIO_SINK` | `tonearm_audio` | `tonearm_audio_b` |
+| `TONEARM_STORE` | `1` | `1` |
 | `TONEARM_STORE_PATH` | `/data/tonearm.db` | `/data/tonearm-b.db` |
 | `TONEARM_KEYS_FILE` | next to store | next to store B |
 | `TONEARM_API_KEY` | master A | master B |
