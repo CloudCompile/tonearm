@@ -32,6 +32,7 @@ import threading
 import time
 import uuid
 
+from .browser import PRIORITY_BACKGROUND
 from .config import config
 
 log = logging.getLogger("tonearm.smartlists")
@@ -306,7 +307,8 @@ class SmartlistScheduler(threading.Thread):
                 slept += 5
 
 
-def materialize_list(sl, store=None, mk_mod=None):
+def materialize_list(sl, store=None, mk_mod=None,
+                     priority=PRIORITY_BACKGROUND):
     """Make Apple match the evaluation: find-or-create the playlist, then
     ONE full-list PUT (#111). Raises SmartlistWritesDisabled when the
     writes gate is off — routes map that to the honest 501."""
@@ -324,14 +326,15 @@ def materialize_list(sl, store=None, mk_mod=None):
         matched = matched[:cap]
     ids = [r["library_id"] for r in matched]
     pid = sl.get("playlist_id") \
-        or mk.find_library_playlist(sl["name"])
+        or mk.find_library_playlist(sl["name"], priority=priority)
     created = False
     if not pid:
         pid = mk.playlist_create(sl["name"],
                                  sl.get("description")
-                                 or "tonearm smart playlist")
+                                 or "tonearm smart playlist",
+                                 priority=priority)
         created = True
-    mk.playlist_set_tracks(pid, ids)
+    mk.playlist_set_tracks(pid, ids, priority=priority)
     store.smartlist_update(sl["id"], playlist_id=pid, last_sync=time.time(),
                            last_count=len(ids))
     try:

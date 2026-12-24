@@ -33,7 +33,7 @@ class TestBuildDigest(unittest.TestCase):
     def test_one_walk_feeds_both_reports(self):
         calls = []
 
-        def walk():
+        def walk(priority=None):
             calls.append(1)
             return ROWS
 
@@ -50,7 +50,7 @@ class TestBuildDigest(unittest.TestCase):
 
     def test_absent_play_counts_are_reported_honestly(self):
         with unittest.mock.patch.object(sweeps, "all_library_songs",
-                                        lambda: [song(1, plays=None)]):
+                                        lambda priority=None: [song(1, plays=None)]):
             d = sweeps.build_digest()
         self.assertFalse(d["play_count_available"],
                          "no play-count data is not the same as 'unplayed'")

@@ -37,6 +37,7 @@ import threading
 import time
 import unicodedata
 
+from .browser import PRIORITY_BACKGROUND
 from .config import config
 
 log = logging.getLogger("tonearm.watcher")
@@ -181,7 +182,8 @@ class ReleaseWatcher(threading.Thread):
         def extract(data):
             return [self._mk.item_row(t) for t in data.get("data", [])]
         return self._mk.paginated("/v1/me/library/artists?limit=100",
-                                  extract, fresh=True)
+                                  extract, fresh=True,
+                                  priority=PRIORITY_BACKGROUND)
 
     def _catalog_artist(self, artist_id, name):
         """The mapping, cached in the store (negative results are retried
@@ -194,7 +196,8 @@ class ReleaseWatcher(threading.Thread):
         for candidate in name_candidates(name):
             hits = self._mk.api_music(
                 f"/v1/catalog/us/search?term={_urlquote(candidate)}"
-                f"&types=artists&limit=5").get("results", {})\
+                f"&types=artists&limit=5",
+                priority=PRIORITY_BACKGROUND).get("results", {})\
                 .get("artists", {}).get("data", [])
             want = norm_name(candidate)
             for h in hits:
@@ -224,7 +227,8 @@ class ReleaseWatcher(threading.Thread):
             return need_mapping
         summary["mapped"] += 1
         res = self._mk.api_music(
-            f"/v1/catalog/us/artists/{catalog_id}/albums?limit={ALBUMS_PER_ARTIST}")
+            f"/v1/catalog/us/artists/{catalog_id}/albums?limit={ALBUMS_PER_ARTIST}",
+            priority=PRIORITY_BACKGROUND)
         fresh = newest_album(res.get("data", []))
         if fresh is None or not fresh.get("id"):
             return True         # the lookup happened; it consumed budget
@@ -283,16 +287,18 @@ class ReleaseWatcher(threading.Thread):
         """Find-or-create the target playlist, add the album's tracks
         (catalog song ids — Apple wraps them into the library)."""
         mk = self._mk
-        pid = mk.find_library_playlist(playlist_name) \
+        pid = mk.find_library_playlist(playlist_name,
+                                       priority=PRIORITY_BACKGROUND) \
             or mk.playlist_create(playlist_name,
-                                  "new releases (tonearm watcher)")
+                                  "new releases (tonearm watcher)",
+                                  priority=PRIORITY_BACKGROUND)
         tracks = mk.paginated(
             f"/v1/catalog/us/albums/{album['id']}/tracks?limit=100",
             lambda d: [mk.song_row(t) for t in d.get("data", [])],
-            fresh=True)
+            fresh=True, priority=PRIORITY_BACKGROUND)
         ids = [t["id"] for t in tracks if t.get("id")][:TRACKS_PER_ADD_CAP]
         if ids:
-            mk.playlist_add_tracks(pid, ids)
+            mk.playlist_add_tracks(pid, ids, priority=PRIORITY_BACKGROUND)
         return pid
 
     def _emit_event(self, event_type, payload):

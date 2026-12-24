@@ -12,12 +12,15 @@ route with the writes guard.
 import time
 
 from . import musickit as mk
+from .browser import PRIORITY_BACKGROUND
 
 
-def all_library_songs():
-    """One complete walk of /v1/me/library/songs (paginated, raw rows)."""
+def all_library_songs(priority=PRIORITY_BACKGROUND):
+    """One complete walk of /v1/me/library/songs (paginated, raw rows).
+    Background by default (#188): sweeps/digests yield to playback; the
+    interactive routes pass PRIORITY_USER."""
     return mk.paginated("/v1/me/library/songs?limit=100",
-                        lambda d: d.get("data", []))
+                        lambda d: d.get("data", []), priority=priority)
 
 
 def row_identity(row):
@@ -80,10 +83,10 @@ def never_played_from_rows(rows, limit=100, offset=0):
             "songs": out[offset:offset + limit]}
 
 
-def build_digest(sample=10):
+def build_digest(sample=10, priority=PRIORITY_BACKGROUND):
     """One walk -> the scheduled digest payload (dedupe + never-played).
     Samples are capped so a 9k-song library never becomes a megabyte event."""
-    rows = all_library_songs()
+    rows = all_library_songs(priority=priority)
     dedupe = dedupe_from_rows(rows)
     never = never_played_from_rows(rows, limit=sample, offset=0)
     return {

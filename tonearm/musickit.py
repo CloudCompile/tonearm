@@ -9,7 +9,8 @@ import re
 import time
 
 from . import cache as _cache_mod
-from .browser import browser, BrowserError
+from .browser import (browser, BrowserError, PRIORITY_BACKGROUND,
+                      PRIORITY_PLAYBACK, PRIORITY_USER)
 from .config import config
 from .metrics import METRICS
 
@@ -41,21 +42,23 @@ def _j(value):
 
 # ---------------------------------------------------------------- primitives
 
-def api_music(path, timeout=90, fresh=False):
+def api_music(path, timeout=90, fresh=False, priority=PRIORITY_USER):
     """GET any me/catalog path with tokens injected. Uses raw fetch instead of
     MusicKit's api.music because the latter memoizes responses — reads after
     mutations would return stale data.
     Reads go through the TTL cache + single-flight coalescer (see cache.py);
     `fresh=True` bypasses it (clients: `?fresh=1` on the favorites/ratings
     routes) — for when Apple's own auto-sync lag makes even a 10s TTL lie."""
-    res = raw_api(path, method="GET", timeout=timeout, fresh=fresh)
+    res = raw_api(path, method="GET", timeout=timeout, fresh=fresh,
+                  priority=priority)
     _note_session(res["status"], res["body"])
     if res["status"] != 200:
         raise BrowserError(f"apple api: HTTP {res['status']} — {res['body'][:150]}")
     return json.loads(res["body"])
 
 
-def _raw_api_now(path, method="GET", body=None, timeout=60):
+def _raw_api_now(path, method="GET", body=None, timeout=60,
+                 priority=PRIORITY_USER):
     """Raw amp-api call with tokens injected. Full control of method + body.
     Mutations bust the read cache and open the grace window BEFORE issuing —
     Apple applies them async (202/204), and retried reads must never be
@@ -76,7 +79,7 @@ def _raw_api_now(path, method="GET", body=None, timeout=60):
           return {{status: res.status,
                    retryAfter: res.headers.get('Retry-After'),
                    body: await res.text()}};
-        }})()""", timeout=timeout)
+        }})()""", timeout=timeout, priority=priority)
     METRICS.inc("tonearm_apple_requests_total", {"code": f"{res['status'] // 100}xx"},
                 help_text="amp-api responses by status class")
     if res["status"] == 429:
@@ -86,7 +89,8 @@ def _raw_api_now(path, method="GET", body=None, timeout=60):
     return res
 
 
-def raw_api(path, method="GET", body=None, timeout=60, fresh=False):
+def raw_api(path, method="GET", body=None, timeout=60, fresh=False,
+            priority=PRIORITY_USER):
     """raw_api with the read cache in front of GETs (single-flight coalesced;
     never applied to mutations — and only 200s are ever cached: a cached 404
     or 429 would serve a not-yet-applied snapshot across Apple's async
@@ -94,8 +98,8 @@ def raw_api(path, method="GET", body=None, timeout=60, fresh=False):
     Retry-After, bounded. Mutations NEVER auto-retry: a wrong-key favorites
     DELETE returns 204 and does NOTHING — blind retries would mask state."""
     if method != "GET":
-        return _raw_api_now(path, method, body, timeout)
-    fetch = lambda: _get_with_backoff(path, body, timeout)
+        return _raw_api_now(path, method, body, timeout, priority=priority)
+    fetch = lambda: _get_with_backoff(path, body, timeout, priority=priority)
     if not read_cache.enabled or fresh:
         return fetch()
     return read_cache.coalesce(path, fetch,
@@ -107,11 +111,11 @@ _BACKOFF_CAP_S = 5.0          # Retry-After can be huge; the eval timeout
                               # bounds total latency, this bounds the sleeps
 
 
-def _get_with_backoff(path, body, timeout):
+def _get_with_backoff(path, body, timeout, priority=PRIORITY_USER):
     """Bounded 429 backoff for GETs. FLAT — a loop of independent evals, each
     acquiring the browser lock fresh; never a nested/reconnect cascade.
     Sleeps happen OUTSIDE the lock, so other callers proceed while we wait."""
-    res = _raw_api_now(path, "GET", body, timeout)
+    res = _raw_api_now(path, "GET", body, timeout, priority=priority)
     for attempt in range(_BACKOFF_TRIES - 1):
         if res["status"] != 429:
             return res
@@ -123,13 +127,13 @@ def _get_with_backoff(path, body, timeout):
         time.sleep(delay)
         log.warning("apple 429 on %s — retry %d/%d after %.1fs",
                     path[:90], attempt + 1, _BACKOFF_TRIES - 1, delay)
-        res = _raw_api_now(path, "GET", body, timeout)
+        res = _raw_api_now(path, "GET", body, timeout, priority=priority)
     return res
 
 
 # ---------------------------------------------------------------- library
 
-def paginated(first_path, extract, fresh=False):
+def paginated(first_path, extract, fresh=False, priority=PRIORITY_USER):
     """Walk Apple's paging (`next` links) and concatenate extracted items.
     NOTE: Apple's `next` links drop the `limit` param (defaulting to 25/page)
     — re-apply the original limit so big libraries don't take 4x the calls."""
@@ -138,7 +142,8 @@ def paginated(first_path, extract, fresh=False):
     limit = m.group(1) if m else None
     out, path, guard = [], first_path, 0
     while path and guard < 1000:
-        data = api_music(path if path.startswith("/") else "/" + path, fresh=fresh)
+        data = api_music(path if path.startswith("/") else "/" + path,
+                         fresh=fresh, priority=priority)
         out.extend(extract(data))
         nxt = data.get("next")
         if nxt and limit and "limit=" not in nxt:
@@ -187,7 +192,7 @@ def item_row(t):
     return row
 
 
-def playlist_tracks(playlist_id, fresh=False):
+def playlist_tracks(playlist_id, fresh=False, priority=PRIORITY_USER):
     """All tracks of a library playlist. Empty playlists 404 on their
     tracks relationship (Apple treats 'no tracks' as 'no related
     resources') — that's [], not an error.
@@ -196,19 +201,20 @@ def playlist_tracks(playlist_id, fresh=False):
         return [song_row(t) for t in data.get("data", [])]
     try:
         return paginated(f"/v1/me/library/playlists/{playlist_id}/tracks?limit=100",
-                         extract, fresh=fresh)
+                         extract, fresh=fresh, priority=priority)
     except BrowserError as e:
         if "404" in str(e):
             return []
         raise
 
 
-def find_library_playlist(name, fresh=False):
+def find_library_playlist(name, fresh=False, priority=PRIORITY_USER):
     """Find a library playlist by (case-insensitive) name.
     NOTE: no `match=` param — it's a MusicKit-client-only extension; the raw
     amp-api rejects it. Filter locally instead."""
     hits = paginated("/v1/me/library/playlists?limit=100",
-                     lambda d: d.get("data", []), fresh=fresh)
+                     lambda d: d.get("data", []), fresh=fresh,
+                     priority=priority)
     for pl in hits:
         if (pl.get("attributes", {}).get("name") or "").lower() == name.lower():
             return pl["id"]
@@ -227,7 +233,7 @@ FAVORITES_TMPL = {
 }
 
 
-def set_favorite(kind, resource_id, favorited):
+def set_favorite(kind, resource_id, favorited, priority=PRIORITY_USER):
     """(un)favorite a song. kind: 'catalog' | 'library'.
 
     NOTE: discovered empirically. Apple's player uses
@@ -248,31 +254,34 @@ def set_favorite(kind, resource_id, favorited):
                        'Origin': 'https://music.apple.com' }}
           }});
           return r.status;
-        }})()""", timeout=30)
+        }})()""", timeout=30, priority=priority)
     if res not in (200, 201, 202, 204):
         raise BrowserError(f"favorites {method} -> HTTP {res}")
 
 
 # ---------------------------------------------------------------- ratings
 
-def rate_song(song_id, like):
+def rate_song(song_id, like, priority=PRIORITY_USER):
     """like=True -> PUT value 1; like=None -> DELETE (clear).
     NOTE: this endpoint only accepts value 1 (like) in practice — a dislike
     value is accepted but stores as 1, so it is not exposed."""
     if like is None:
-        res = raw_api(f"/v1/me/ratings/songs/{song_id}", method="DELETE")
+        res = raw_api(f"/v1/me/ratings/songs/{song_id}", method="DELETE",
+                      priority=priority)
     else:
         res = raw_api(f"/v1/me/ratings/songs/{song_id}", method="PUT",
-                      body={"type": "ratings", "attributes": {"value": 1}})
+                      body={"type": "ratings", "attributes": {"value": 1}},
+                      priority=priority)
     if res["status"] not in (200, 204):
         raise BrowserError(f"rating -> HTTP {res['status']}: {res['body'][:120]}")
     return res["status"]
 
 
-def get_rating(song_id, fresh=False):
+def get_rating(song_id, fresh=False, priority=PRIORITY_USER):
     """Current rating: None = none, 1 = like. `fresh=True` bypasses the
     read cache (ratings lag server-side; a heart IS this same value)."""
-    res = raw_api(f"/v1/me/ratings/songs/{song_id}", method="GET", fresh=fresh)
+    res = raw_api(f"/v1/me/ratings/songs/{song_id}", method="GET", fresh=fresh,
+                  priority=priority)
     if res["status"] == 404:
         return None
     if res["status"] != 200:
@@ -282,39 +291,42 @@ def get_rating(song_id, fresh=False):
 
 # ---------------------------------------------------------------- library adds
 
-def library_add(catalog_ids):
+def library_add(catalog_ids, priority=PRIORITY_USER):
     """Add catalog songs to the library. Returns 202 (async!) — Apple applies
     it a beat later; verify by listing."""
-    res = raw_api(f"/v1/me/library?ids[songs]={','.join(catalog_ids)}", method="POST")
+    res = raw_api(f"/v1/me/library?ids[songs]={','.join(catalog_ids)}",
+                  method="POST", priority=priority)
     if res["status"] not in (200, 202):
         raise BrowserError(f"library add -> HTTP {res['status']}: {res['body'][:120]}")
     return res["status"]
 
 
-def library_remove(library_song_ids):
+def library_remove(library_song_ids, priority=PRIORITY_USER):
     """Remove songs from the library (NOT the same as unfavoriting!)."""
     out = []
     for lid in library_song_ids:
-        res = raw_api(f"/v1/me/library/songs/{lid}", method="DELETE")
+        res = raw_api(f"/v1/me/library/songs/{lid}", method="DELETE",
+                      priority=priority)
         if res["status"] != 204:
             raise BrowserError(f"library remove {lid} -> HTTP {res['status']}")
         out.append(lid)
     return out
 
 
-def library_add_albums(catalog_album_ids):
+def library_add_albums(catalog_album_ids, priority=PRIORITY_USER):
     """Add catalog ALBUMS (and their tracks) to the library. 202-async."""
     res = raw_api(f"/v1/me/library?ids[albums]={','.join(catalog_album_ids)}",
-                  method="POST")
+                  method="POST", priority=priority)
     if res["status"] not in (200, 202):
         raise BrowserError(f"library add albums -> HTTP {res['status']}: "
                            f"{res['body'][:120]}")
     return res["status"]
 
 
-def library_remove_album(library_album_id):
+def library_remove_album(library_album_id, priority=PRIORITY_USER):
     """Remove a whole library album (l.XXX). This deletes all its songs."""
-    res = raw_api(f"/v1/me/library/albums/{library_album_id}", method="DELETE")
+    res = raw_api(f"/v1/me/library/albums/{library_album_id}", method="DELETE",
+                  priority=priority)
     if res["status"] != 204:
         raise BrowserError(f"library remove album -> HTTP {res['status']}")
     return res["status"]
@@ -322,52 +334,57 @@ def library_remove_album(library_album_id):
 
 # ---------------------------------------------------------------- playlists
 
-def playlist_create(name, description=""):
+def playlist_create(name, description="", priority=PRIORITY_USER):
     body = {"attributes": {"name": name, "description": description},
             "relationships": {"tracks": {"data": []}}}
-    res = raw_api("/v1/me/library/playlists", method="POST", body=body)
+    res = raw_api("/v1/me/library/playlists", method="POST", body=body,
+                  priority=priority)
     if res["status"] != 201:
         raise BrowserError(f"playlist create -> HTTP {res['status']}: {res['body'][:150]}")
     return json.loads(res["body"])["data"][0]["id"]
 
 
-def playlist_add_tracks(playlist_id, catalog_ids):
+def playlist_add_tracks(playlist_id, catalog_ids, priority=PRIORITY_USER):
     """Append catalog songs (auto-wrapped into the library by Apple)."""
     res = raw_api(f"/v1/me/library/playlists/{playlist_id}/tracks", method="POST",
-                  body={"data": [{"id": cid, "type": "songs"} for cid in catalog_ids]})
+                  body={"data": [{"id": cid, "type": "songs"} for cid in catalog_ids]},
+                  priority=priority)
     if res["status"] not in (200, 204):
         raise BrowserError(f"playlist add -> HTTP {res['status']}: {res['body'][:150]}")
     return res["status"]
 
 
-def playlist_set_tracks(playlist_id, library_ids):
+def playlist_set_tracks(playlist_id, library_ids, priority=PRIORITY_USER):
     """REPLACE the playlist's track list, in the given order.
     This one call covers reorder (same list, new order) and removal
     (omit tracks) — there is no separate delete-track endpoint that works;
     DELETE .../tracks always 400s ('No mode supplied')."""
     res = raw_api(f"/v1/me/library/playlists/{playlist_id}/tracks", method="PUT",
                   body={"data": [{"id": lid, "type": "library-songs"}
-                                 for lid in library_ids]})
+                                 for lid in library_ids]},
+                  priority=priority)
     if res["status"] not in (200, 204):
         raise BrowserError(f"playlist set -> HTTP {res['status']}: {res['body'][:150]}")
     return res["status"]
 
 
-def playlist_rename(playlist_id, name=None, description=None):
+def playlist_rename(playlist_id, name=None, description=None,
+                    priority=PRIORITY_USER):
     attrs = {}
     if name is not None:
         attrs["name"] = name
     if description is not None:
         attrs["description"] = description
     res = raw_api(f"/v1/me/library/playlists/{playlist_id}", method="PATCH",
-                  body={"attributes": attrs})
+                  body={"attributes": attrs}, priority=priority)
     if res["status"] not in (200, 204):
         raise BrowserError(f"playlist rename -> HTTP {res['status']}: {res['body'][:150]}")
     return res["status"]
 
 
-def playlist_delete(playlist_id):
-    res = raw_api(f"/v1/me/library/playlists/{playlist_id}", method="DELETE")
+def playlist_delete(playlist_id, priority=PRIORITY_USER):
+    res = raw_api(f"/v1/me/library/playlists/{playlist_id}", method="DELETE",
+                  priority=priority)
     if res["status"] != 204:
         raise BrowserError(f"playlist delete -> HTTP {res['status']}")
     return res["status"]
@@ -375,17 +392,17 @@ def playlist_delete(playlist_id):
 
 # ---------------------------------------------------------------- queue
 
-def queue_add(catalog_id, play_next=False):
+def queue_add(catalog_id, play_next=False, priority=PRIORITY_PLAYBACK):
     fn = "playNext" if play_next else "playLater"
     browser.eval(
         f"""(async () => {{
           const mk = MusicKit.getInstance();
           await mk.{fn}({{songs: [{_j(catalog_id)}]}});
           return true;
-        }})()""", timeout=30)
+        }})()""", timeout=30, priority=priority)
 
 
-def queue_reorder(ids):
+def queue_reorder(ids, priority=PRIORITY_PLAYBACK):
     """Reorder the queue to EXACTLY this list (#87: the client sends the
     whole ordered list, never deltas — last write wins, no merge states).
     MusicKit has no public reorder: setQueue(songs) rebuilds the queue,
@@ -429,7 +446,7 @@ def queue_reorder(ids):
             await mk.changeToMediaAtIndex(idx);
           if (wasPlaying && mk.play) await mk.play();
           return {{idx, items: items.length, wasPlaying}};
-        }})()""", timeout=30)
+        }})()""", timeout=30, priority=priority)
 
 
 # ---------------------------------------------------------------- playback
@@ -437,7 +454,7 @@ def queue_reorder(ids):
 # instance (no `.player` sub-object): play, pause, skipToNextItem,
 # skipToPreviousItem, volume, and a private _queue with nowPlayingItem.
 
-def playback_command(cmd):
+def playback_command(cmd, priority=PRIORITY_PLAYBACK):
     calls = {
         "play": "mk.play()",
         "pause": "mk.pause()",
@@ -452,10 +469,10 @@ def playback_command(cmd):
           const mk = MusicKit.getInstance();
           try {{ await {calls[cmd]}; }} catch (e) {{ return {{warn: String(e).slice(0, 120)}}; }}
           return true;
-        }})()""", timeout=15)
+        }})()""", timeout=15, priority=priority)
 
 
-def playback_back(threshold_ms=10000):
+def playback_back(threshold_ms=10000, priority=PRIORITY_PLAYBACK):
     """The hardware-button 'back' (hardware-button gestures, sandbox era):
     past `threshold_ms`, 'back' means RESTART this song; before it,
     previous track. One eval, decided on-device-side by the server so the
@@ -473,10 +490,11 @@ def playback_back(threshold_ms=10000):
       }
       await mk.skipToPreviousItem();
       return {back: "previous", elapsed};
-    })()""".replace("THRESHOLD", str(threshold_ms)), timeout=15)
+    })()""".replace("THRESHOLD", str(threshold_ms)), timeout=15,
+                            priority=priority)
 
 
-def now_playing():
+def now_playing(priority=PRIORITY_PLAYBACK):
     return browser.eval("""(() => {
       const mk = MusicKit.getInstance();
       // mk.nowPlayingItem is the public, reliable source (the private queue
@@ -506,7 +524,7 @@ def now_playing():
         elapsedMs: mk.currentPlaybackTime != null
                    ? Math.round(mk.currentPlaybackTime * 1000) : null,
       };
-    })()""", timeout=15)
+    })()""", timeout=15, priority=priority)
 
 
 # ---------------------------------------------------------------- streaming
@@ -559,39 +577,40 @@ STREAM_HOOK = """(() => {
 })()"""
 
 
-def install_stream_hook():
-    browser.eval(STREAM_HOOK, timeout=15)
+def install_stream_hook(priority=PRIORITY_USER):
+    browser.eval(STREAM_HOOK, timeout=15, priority=priority)
 
 
-def drain_stream(after_seq=0):
+def drain_stream(after_seq=0, priority=PRIORITY_USER):
     """Buffered player events with seq > after_seq (oldest first)."""
     return browser.eval("""(() => {
       const buf = window.__tonearmBuf || [];
       const after = arguments_after === undefined ? 0 : arguments_after;
       return buf.filter(e => e.seq > after);
-    })()""".replace("arguments_after", str(after_seq)), timeout=15)
+    })()""".replace("arguments_after", str(after_seq)), timeout=15,
+                            priority=priority)
 
 
-def snapshot():
+def snapshot(priority=PRIORITY_USER):
     """Full player state — the first thing a stream client gets."""
-    st = playback_settings()
-    np = now_playing()
+    st = playback_settings(priority=priority)
+    np = now_playing(priority=priority)
     st.update(np)
-    st["queue"] = queue()
+    st["queue"] = queue(priority=priority)
     return st
 
 
-def play_song(catalog_id):
+def play_song(catalog_id, priority=PRIORITY_PLAYBACK):
     browser.eval(
         f"""(async () => {{
           const mk = MusicKit.getInstance();
           await mk.setQueue({{songs: [{_j(catalog_id)}]}});
           await mk.play();
           return true;
-        }})()""", timeout=30)
+        }})()""", timeout=30, priority=priority)
 
 
-def queue():
+def queue(priority=PRIORITY_PLAYBACK):
     items = browser.eval("""(() => {
       const mk = MusicKit.getInstance();
       const q = mk._playbackController && mk._playbackController._queue;
@@ -600,7 +619,7 @@ def queue():
         const t = e.item || e;
         return {id: t.id, title: t.title, artist: t.artistName, kind: t.kind};
       });
-    })()""", timeout=15)
+    })()""", timeout=15, priority=priority)
     METRICS.gauge("tonearm_queue_depth_last", len(items or []),
                   help_text="Last-known playback queue depth (updated only "
                             "when the queue is actually read — never polled "
@@ -608,31 +627,33 @@ def queue():
     return items
 
 
-def playback_property(name):
-    return browser.eval(f"(() => MusicKit.getInstance()[{_j(name)}])()", timeout=10)
+def playback_property(name, priority=PRIORITY_PLAYBACK):
+    return browser.eval(f"(() => MusicKit.getInstance()[{_j(name)}])()",
+                        timeout=10, priority=priority)
 
 
-def set_playback_property(name, value):
-    browser.eval(f"(() => {{ MusicKit.getInstance()[{_j(name)}] = {_j(value)}; }})()", timeout=10)
+def set_playback_property(name, value, priority=PRIORITY_PLAYBACK):
+    browser.eval(f"(() => {{ MusicKit.getInstance()[{_j(name)}] = {_j(value)}; }})()",
+                 timeout=10, priority=priority)
 
 
-def playback_settings():
+def playback_settings(priority=PRIORITY_PLAYBACK):
     return browser.eval("""(() => {
       const mk = MusicKit.getInstance();
       return {shuffle: mk.shuffle ?? null, repeat: mk.repeatMode ?? null,
               volume: typeof mk.volume === 'number' ? mk.volume : null,
               isPlaying: !!mk.isPlaying};
-    })()""", timeout=10)
+    })()""", timeout=10, priority=priority)
 
 
-def play_collection(kind, resource_id):
+def play_collection(kind, resource_id, priority=PRIORITY_PLAYBACK):
     browser.eval(
         f"""(async () => {{
           const mk = MusicKit.getInstance();
           await mk.setQueue({{{_j(kind)}: {_j(resource_id)}}});
           await mk.play();
           return true;
-        }})()""", timeout=30)
+        }})()""", timeout=30, priority=priority)
 
 
 # ---------------------------------------------------------------- mock mode

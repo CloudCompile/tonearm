@@ -685,3 +685,54 @@ class DebugInfo(_PassThrough):
     recent_calls: list[dict]
     webhooks: dict | None = None
     note: str | None = None
+
+
+# ---- voice control (#187) ----
+
+class VoiceCommand(_PassThrough):
+    text: str
+    execute: bool = True
+
+
+class VoiceResult(_PassThrough):
+    text: str
+    intent: str
+    executed: bool = False
+    action: dict | None = None
+    result: dict | None = None
+    error: str | None = None
+
+
+# ---- Jellyfin/Plex metadata bridge (#185) ----
+
+class BridgeStatus(_PassThrough):
+    enabled: bool
+    sources: dict[str, bool]
+    enriched: int
+
+
+class BridgeSyncResult(_PassThrough):
+    sources: list[str]
+    fetched: int
+    library: int
+    matched: int
+    unmatched: list[dict] = []
+    unmatched_count: int = 0
+    errors: list[dict] = []
+
+
+class BridgeLibraryItem(_PassThrough):
+    library_id: str
+    catalog_id: str | None = None
+    name: str | None = None
+    artist: str | None = None
+    album: str | None = None
+    duration_ms: int | None = None
+    kind: str | None = None
+    metadata: dict | None = None
+
+
+class BridgeLibrary(_PassThrough):
+    items: list[BridgeLibraryItem]
+    count: int
+    total: int

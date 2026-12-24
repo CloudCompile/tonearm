@@ -114,6 +114,207 @@
     "title": "BatchRequest",
     "type": "object"
    },
+   "BridgeLibrary": {
+    "additionalProperties": true,
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/BridgeLibraryItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "count",
+     "total"
+    ],
+    "title": "BridgeLibrary",
+    "type": "object"
+   },
+   "BridgeLibraryItem": {
+    "additionalProperties": true,
+    "properties": {
+     "album": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Album"
+     },
+     "artist": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Artist"
+     },
+     "catalog_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Catalog Id"
+     },
+     "duration_ms": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Duration Ms"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Kind"
+     },
+     "library_id": {
+      "title": "Library Id",
+      "type": "string"
+     },
+     "metadata": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Metadata"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "library_id"
+    ],
+    "title": "BridgeLibraryItem",
+    "type": "object"
+   },
+   "BridgeStatus": {
+    "additionalProperties": true,
+    "properties": {
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "enriched": {
+      "title": "Enriched",
+      "type": "integer"
+     },
+     "sources": {
+      "additionalProperties": {
+       "type": "boolean"
+      },
+      "title": "Sources",
+      "type": "object"
+     }
+    },
+    "required": [
+     "enabled",
+     "sources",
+     "enriched"
+    ],
+    "title": "BridgeStatus",
+    "type": "object"
+   },
+   "BridgeSyncResult": {
+    "additionalProperties": true,
+    "properties": {
+     "errors": {
+      "default": [],
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Errors",
+      "type": "array"
+     },
+     "fetched": {
+      "title": "Fetched",
+      "type": "integer"
+     },
+     "library": {
+      "title": "Library",
+      "type": "integer"
+     },
+     "matched": {
+      "title": "Matched",
+      "type": "integer"
+     },
+     "sources": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Sources",
+      "type": "array"
+     },
+     "unmatched": {
+      "default": [],
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Unmatched",
+      "type": "array"
+     },
+     "unmatched_count": {
+      "default": 0,
+      "title": "Unmatched Count",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "sources",
+     "fetched",
+     "library",
+     "matched"
+    ],
+    "title": "BridgeSyncResult",
+    "type": "object"
+   },
    "DebugInfo": {
     "additionalProperties": true,
     "properties": {
@@ -3626,6 +3827,84 @@
     "title": "ValidationError",
     "type": "object"
    },
+   "VoiceCommand": {
+    "additionalProperties": true,
+    "properties": {
+     "execute": {
+      "default": true,
+      "title": "Execute",
+      "type": "boolean"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "VoiceCommand",
+    "type": "object"
+   },
+   "VoiceResult": {
+    "additionalProperties": true,
+    "properties": {
+     "action": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Action"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "executed": {
+      "default": false,
+      "title": "Executed",
+      "type": "boolean"
+     },
+     "intent": {
+      "title": "Intent",
+      "type": "string"
+     },
+     "result": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Result"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text",
+     "intent"
+    ],
+    "title": "VoiceResult",
+    "type": "object"
+   },
    "VolumeState": {
     "additionalProperties": true,
     "properties": {
@@ -4863,6 +5142,101 @@
     "summary": "Batch",
     "tags": [
      "batch"
+    ]
+   }
+  },
+  "/api/bridge/library": {
+   "get": {
+    "operationId": "library_api_bridge_library_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BridgeLibrary"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Library",
+    "tags": [
+     "bridge (Jellyfin/Plex)"
+    ]
+   }
+  },
+  "/api/bridge/status": {
+   "get": {
+    "operationId": "status_api_bridge_status_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BridgeStatus"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Status",
+    "tags": [
+     "bridge (Jellyfin/Plex)"
+    ]
+   }
+  },
+  "/api/bridge/sync": {
+   "post": {
+    "operationId": "sync_api_bridge_sync_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BridgeSyncResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Sync",
+    "tags": [
+     "bridge (Jellyfin/Plex)"
     ]
    }
   },
@@ -8052,6 +8426,47 @@
     "summary": "Stream",
     "tags": [
      "stream"
+    ]
+   }
+  },
+  "/api/voice/command": {
+   "post": {
+    "operationId": "voice_command_api_voice_command_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/VoiceCommand"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VoiceResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Voice Command",
+    "tags": [
+     "voice"
     ]
    }
   },

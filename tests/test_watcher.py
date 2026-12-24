@@ -74,11 +74,11 @@ class FakeMk:
 
     item_row = staticmethod(lambda t: t)
 
-    def paginated(self, path, extract, fresh=False):
+    def paginated(self, path, extract, fresh=False, priority=None):
         assert "library/artists" in path
         return extract({"data": ARTISTS})
 
-    def api_music(self, path):
+    def api_music(self, path, priority=None):
         if "term=" in path:
             # the real API matches names accent-insensitively — mirror that
             term = urllib.parse.unquote(
@@ -244,25 +244,25 @@ class TestAutoAdd(unittest.TestCase):
                 self.added = []
                 self.created = []
 
-            def api_music(self, path):
+            def api_music(self, path, priority=None):
                 return super().api_music(path)
 
-            def paginated(self, path, extract, fresh=False):
+            def paginated(self, path, extract, fresh=False, priority=None):
                 if "/albums/" in path and "/tracks" in path:
                     # the new album's catalog tracks (song-row shaped)
                     aid = path.split("/albums/")[1].split("/")[0]
                     return [{"id": f"9{aid}00", "catalog_id": f"9{aid}00",
                              "type": "songs"}]
-                return super().paginated(path, extract, fresh=fresh)
+                return super().paginated(path, extract, fresh=fresh, priority=priority)
 
-            def find_library_playlist(self, name):
+            def find_library_playlist(self, name, priority=None):
                 return None
 
-            def playlist_create(self, name, description=""):
+            def playlist_create(self, name, description="", priority=None):
                 self.created.append(name)
                 return "p.new"
 
-            def playlist_add_tracks(self, pid, catalog_ids):
+            def playlist_add_tracks(self, pid, catalog_ids, priority=None):
                 self.added.append((pid, catalog_ids))
                 return 200
 

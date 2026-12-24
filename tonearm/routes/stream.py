@@ -120,13 +120,14 @@ def start_snapshot_refresher():
         n = 0
         while True:
             try:
-                snap = mk.snapshot()
+                from ..browser import PRIORITY_BACKGROUND
+                snap = mk.snapshot(priority=PRIORITY_BACKGROUND)
                 if snap:
                     _remember(snap)
                 n += 1
                 if n % 3 == 0:  # every ~30s: what does the eval path ACTUALLY see?
                     from ..browser import browser as _tb
-                    where = _tb.eval("(() => location.href + ' | mk=' + (typeof MusicKit) + ' | auth=' + !!(window.MusicKit && MusicKit.getInstance() && MusicKit.getInstance().musicUserToken))()", timeout=10)
+                    where = _tb.eval("(() => location.href + ' | mk=' + (typeof MusicKit) + ' | auth=' + !!(window.MusicKit && MusicKit.getInstance() && MusicKit.getInstance().musicUserToken))()", timeout=10, priority=PRIORITY_BACKGROUND)
                     print(f"REFRESHER[{n}]: playing={snap.get('isPlaying') if snap else None} "
                           f"title={snap.get('title') if snap else None!r} "
                           f"where={where} "

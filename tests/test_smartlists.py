@@ -164,15 +164,15 @@ class TestMaterialize(unittest.TestCase):
         calls = []
 
         class FakeMk:
-            def find_library_playlist(self, name):
+            def find_library_playlist(self, name, priority=None):
                 calls.append(("find", name))
                 return None
 
-            def playlist_create(self, name, description=""):
+            def playlist_create(self, name, description="", priority=None):
                 calls.append(("create", name))
                 return "p.new"
 
-            def playlist_set_tracks(self, pid, library_ids):
+            def playlist_set_tracks(self, pid, library_ids, priority=None):
                 calls.append(("put", pid, tuple(library_ids)))
                 return 200
 
