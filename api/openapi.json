@@ -5813,65 +5813,6 @@
     ]
    }
   },
-  "/api/dev/party-fixtures": {
-   "get": {
-    "operationId": "list_party_fixtures_api_dev_party_fixtures_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "List Party Fixtures",
-    "tags": [
-     "dev fixtures (mock mode only)"
-    ]
-   },
-   "post": {
-    "description": "Replace the party tables with one fixture set: demo / worst / empty /\none / many. The caller becomes the fixture party's host so the same key\ncan open it with GET /api/party/active.",
-    "operationId": "seed_party_fixtures_api_dev_party_fixtures_post",
-    "parameters": [
-     {
-      "in": "query",
-      "name": "set",
-      "required": false,
-      "schema": {
-       "default": "worst",
-       "title": "Set",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Seed Party Fixtures",
-    "tags": [
-     "dev fixtures (mock mode only)"
-    ]
-   }
-  },
   "/api/device/serial/console": {
    "get": {
     "operationId": "console_api_device_serial_console_get",

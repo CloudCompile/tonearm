@@ -158,10 +158,9 @@ class TestBridgeRoutes(unittest.TestCase):
                       config.webhooks_enabled, config.api_key,
                       config.jellyfin_url, config.plex_url,
                       config.store_enabled)
-        config.mock_enabled = True
-        config.auto_chrome = False
-        config.webhooks_enabled = False
-        config.api_key = ""
+        # NOTE: do not flip config.mock_enabled here — the app is already
+        # imported and other modules (test_freeze) rely on the flag as set
+        # by the environment; only the bridge knobs are touched.
         config.jellyfin_url = ""
         config.plex_url = ""
         from tonearm.store import store
