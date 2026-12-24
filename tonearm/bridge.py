@@ -2,8 +2,8 @@
 
 The local store's `library` rows carry Apple's metadata; a self-hosted
 Jellyfin or Plex server knows the same tracks with richer tags (genres,
-bitrate, codec, ratings, file paths). This module is the opt-in, read-only
-enrichment path:
+duration, file paths). This module is the opt-in, read-only enrichment
+path:
 
   * OFF by default. Nothing here runs unless TONEARM_JELLYFIN_URL or
     TONEARM_PLEX_URL is set (and TONEARM_BRIDGE=1 is not required — the
@@ -18,10 +18,10 @@ enrichment path:
     /api/playback/now-playing, /api/history/* and the webhook events are
     already the surfaces a Jellyfin/Plex plugin or Home Assistant polls.
 """
+import html
 import json
 import logging
 import re
-import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -58,39 +58,61 @@ def _get_xml(url, headers=None, timeout=15):
 
 # --------------------------------------------------------------- Jellyfin
 
-def jellyfin_items(base_url, api_key, timeout=15):
-    """All audio items from a Jellyfin server, normalized to bridge rows."""
+def jellyfin_items(base_url, api_key, timeout=15, page_size=1000,
+                   max_pages=100):
+    """All audio items from a Jellyfin server, normalized to bridge rows.
+
+    Pages with StartIndex until the server returns nothing new: a server
+    that caps its page size below `page_size` still yields the whole
+    library, and a server that ignores StartIndex (or a fake in tests)
+    stops on the first repeated id instead of looping."""
     base = base_url.rstrip("/")
-    q = urllib.parse.urlencode({
-        "IncludeItemTypes": "Audio",
-        "Recursive": "true",
-        "Fields": "Genres,MediaSources,Path,ProviderIds,DateCreated",
-        "Limit": "10000",
-    })
-    url = f"{base}/Items?{q}"
-    data = _get_json(url, {JELLYFIN_TOKEN_HEADER: api_key}, timeout)
-    out = []
-    for it in (data.get("Items") or []):
-        out.append({
-            "source": "jellyfin",
-            "source_id": it.get("Id"),
-            "title": it.get("Name"),
-            "artist": ", ".join(it.get("Artists") or []) or None,
-            "album": it.get("Album"),
-            "genres": it.get("Genres") or [],
-            "duration_ms": (int(it["RunTimeTicks"]) // 10000
-                            if it.get("RunTimeTicks") else None),
-            "path": it.get("Path"),
-            "raw": it,
+    out, seen = [], set()
+    for page in range(max_pages):
+        q = urllib.parse.urlencode({
+            "IncludeItemTypes": "Audio",
+            "Recursive": "true",
+            "Fields": "Genres,MediaSources,Path,ProviderIds,DateCreated",
+            "Limit": str(page_size),
+            "StartIndex": str(page * page_size),
         })
+        data = _get_json(f"{base}/Items?{q}",
+                         {JELLYFIN_TOKEN_HEADER: api_key}, timeout)
+        items = data.get("Items") or []
+        if not items:
+            break
+        fresh = 0
+        for it in items:
+            sid = it.get("Id")
+            if sid is not None and sid in seen:
+                continue
+            if sid is not None:
+                seen.add(sid)
+            fresh += 1
+            out.append({
+                "source": "jellyfin",
+                "source_id": sid,
+                "title": it.get("Name"),
+                "artist": (", ".join(it.get("Artists") or [])
+                           or it.get("AlbumArtist") or None),
+                "album": it.get("Album"),
+                "genres": it.get("Genres") or [],
+                "duration_ms": (int(it["RunTimeTicks"]) // 10000
+                                if it.get("RunTimeTicks") else None),
+                "path": it.get("Path"),
+                "raw": it,
+            })
+        if fresh == 0:
+            break
     return out
 
 
 # ------------------------------------------------------------------- Plex
 
 def _plex_attr(tag, name, default=None):
-    m = re.search(rf'{name}="([^"]*)"', tag)
-    return m.group(1) if m else default
+    # word boundary so `key` never matches `parentKey`; XML entities decoded
+    m = re.search(rf'(?:^|\s){re.escape(name)}="([^"]*)"', tag)
+    return html.unescape(m.group(1)) if m else default
 
 
 def plex_items(base_url, token, timeout=15):
@@ -120,7 +142,8 @@ def plex_items(base_url, token, timeout=15):
                 "duration_ms": (int(_plex_attr(t, "duration"))
                                 if _plex_attr(t, "duration") else None),
                 "path": None,
-                "raw": dict(re.findall(r'(\w+)="([^"]*)"', t)),
+                "raw": {k: html.unescape(v) for k, v in
+                        re.findall(r'(\w+)="([^"]*)"', t)},
             })
     return out
 
@@ -154,17 +177,24 @@ def enrich(store, rows=None):
     else:
         errors = []
     index = {}
+    album_index = {}
     for r in rows:
-        index.setdefault(match_key(r.get("artist"), r.get("title")), []).append(r)
+        if not _norm(r.get("title")):
+            continue  # a titleless row would match every titleless row
+        index.setdefault(match_key(r.get("artist"), r.get("title")),
+                         []).append(r)
+        album_index.setdefault(match_key(r.get("album"), r.get("title")),
+                               []).append(r)
     library = store.library_rows()
     matched, unmatched = 0, []
     for lib in library:
-        key = match_key(lib.get("artist"), lib.get("name"))
-        hit = index.get(key)
-        if not hit:
+        title = _norm(lib.get("name"))
+        hit = index.get(match_key(lib.get("artist"), lib.get("name"))) \
+            if title else None
+        if not hit and title:
             # fallback: album + title (compilations / featured artists)
             key2 = match_key(lib.get("album"), lib.get("name"))
-            hit = index.get(key2)
+            hit = album_index.get(key2)
         if not hit:
             unmatched.append({"library_id": lib["library_id"],
                               "name": lib.get("name"),

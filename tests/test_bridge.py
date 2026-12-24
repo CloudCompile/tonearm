@@ -68,6 +68,29 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
 
+class _PagedHandler(http.server.BaseHTTPRequestHandler):
+    """Jellyfin that caps pages at 2 items and honors StartIndex."""
+    ALL = [
+        {"Id": "jf-1", "Name": "One", "Artists": ["A"], "Album": "X"},
+        {"Id": "jf-2", "Name": "Two", "Artists": ["A"], "Album": "X"},
+        {"Id": "jf-3", "Name": "Three", "Artists": ["A"], "Album": "X"},
+    ]
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        import urllib.parse
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        start = int((q.get("StartIndex") or ["0"])[0])
+        page = self.ALL[start:start + 2]
+        body = json.dumps({"Items": page}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
+
+
 class TestBridgeFetch(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -98,6 +121,27 @@ class TestBridgeFetch(unittest.TestCase):
         self.assertEqual(rows[0]["title"], "Signal")
         self.assertEqual(rows[0]["artist"], "Mock Artist 1")
         self.assertEqual(rows[0]["duration_ms"], 180000)
+
+    def test_jellyfin_paginates_capped_server(self):
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0),
+                                              _PagedHandler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            rows = bridge.jellyfin_items(
+                f"http://127.0.0.1:{srv.server_address[1]}", "k",
+                page_size=2)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual([r["source_id"] for r in rows],
+                         ["jf-1", "jf-2", "jf-3"])
+
+    def test_plex_attr_boundary_and_entities(self):
+        tag = ('<Track parentKey="9" key="1" title="Rock &amp; Roll" '
+               'grandparentTitle="A &amp; B"/>')
+        self.assertEqual(bridge._plex_attr(tag, "key"), "1")
+        self.assertEqual(bridge._plex_attr(tag, "title"), "Rock & Roll")
+        self.assertEqual(bridge._plex_attr(tag, "grandparentTitle"), "A & B")
 
 
 class TestBridgeEnrich(unittest.TestCase):
@@ -136,6 +180,23 @@ class TestBridgeEnrich(unittest.TestCase):
         by_id = {r["library_id"]: r for r in joined}
         self.assertEqual(by_id["i.1"]["metadata"]["source"], "jellyfin")
         self.assertIsNone(by_id["i.2"]["metadata"])
+
+    def test_enrich_album_title_fallback(self):
+        self.store.upsert_library_rows([
+            {"library_id": "i.3", "catalog_id": "c.3", "name": "Signal",
+             "artist": "Various Artists", "album": "Synth Sessions",
+             "duration_ms": 180000, "type": "library-songs",
+             "attributes": {}},
+        ])
+        rows = [{"source": "jellyfin", "source_id": "jf-1",
+                 "title": "Signal", "artist": "Mock Artist 1",
+                 "album": "Synth Sessions", "genres": ["Electronic"],
+                 "duration_ms": 180000, "path": "/music/signal.flac",
+                 "raw": {}}]
+        report = bridge.enrich(self.store, rows=rows)
+        self.assertEqual(report["matched"], 2)
+        self.assertEqual(self.store.track_metadata("i.3")["source"],
+                         "jellyfin")
 
     def test_schema_v5_migrates(self):
         self.assertEqual(self.store._conn.execute(
@@ -212,6 +273,10 @@ class TestBridgeRoutes(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         items = r.json()["items"]
         self.assertEqual(items[0]["metadata"]["source"], "jellyfin")
+        # a negative limit is clamped to 0, never "no limit" in sqlite
+        r = self.client.get("/api/bridge/library?limit=-1")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["items"], [])
         config.jellyfin_url = ""
 
 

@@ -56,7 +56,7 @@ def sync():
 def library(limit: int = 100, offset: int = 0):
     _require_bridge()
     try:
-        items = store.library_with_metadata(limit=min(limit, 1000),
+        items = store.library_with_metadata(limit=max(0, min(limit, 1000)),
                                             offset=max(offset, 0))
         total = store.library_count()
     except StoreDisabled as e:

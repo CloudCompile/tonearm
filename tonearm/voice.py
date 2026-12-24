@@ -208,17 +208,25 @@ def resolve(text, execute=True):
                              "matches": results.get(want, [])[:5],
                              "picked": picked}
             if want == "songs":
-                out["action"] = {"type": "play_song", "id": picked.get("id")}
+                pid = picked.get("id")
+                if not pid:
+                    out["error"] = "matched song has no id"
+                    return out
+                out["action"] = {"type": "play_song", "id": pid}
                 if execute:
-                    mk.play_song(picked["id"])
+                    mk.play_song(pid)
                     out["executed"] = True
             elif want in ("albums", "playlists"):
                 # play_collection takes singular kind names
                 singular = "album" if want == "albums" else "playlist"
+                pid = picked.get("id")
+                if not pid:
+                    out["error"] = f"matched {singular} has no id"
+                    return out
                 out["action"] = {"type": "play_collection",
-                                 "kind": singular, "id": picked.get("id")}
+                                 "kind": singular, "id": pid}
                 if execute:
-                    mk.play_collection(singular, picked["id"])
+                    mk.play_collection(singular, pid)
                     out["executed"] = True
             else:
                 # artists: play the top song by that artist
@@ -229,9 +237,13 @@ def resolve(text, execute=True):
                     out["error"] = f"no songs found for artist {artist_name!r}"
                     return out
                 out["result"]["picked_song"] = song
-                out["action"] = {"type": "play_song", "id": song.get("id")}
+                sid = song.get("id")
+                if not sid:
+                    out["error"] = "matched song has no id"
+                    return out
+                out["action"] = {"type": "play_song", "id": sid}
                 if execute:
-                    mk.play_song(song["id"])
+                    mk.play_song(sid)
                     out["executed"] = True
             return out
 

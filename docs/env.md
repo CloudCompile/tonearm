@@ -45,7 +45,7 @@ variable (or a compose env file).
 | `TONEARM_PARTY` | `0` | invite-only listening party queue; requires `TONEARM_STORE=1`; guests use separate keys limited to catalog search, suggestions, votes, and live party audio |
 | `TONEARM_SMARTLIST_INTERVAL` | `0` | seconds between smart-playlist re-evaluate + sync sweeps (`0` = manual refresh only; needs `TONEARM_STORE=1`) |
 | `TONEARM_SMARTLIST_MIN_REFRESH` | `300` | floor on a single list's materialization cadence (a full-list PUT rebuilds it) |
-| `TONEARM_JELLYFIN_URL` / `TONEARM_JELLYFIN_API_KEY` | *(unset)* | opt-in Jellyfin metadata bridge (#185): enrich the store's rows with genres/bitrate/path; `POST /api/bridge/sync` |
+| `TONEARM_JELLYFIN_URL` / `TONEARM_JELLYFIN_API_KEY` | *(unset)* | opt-in Jellyfin metadata bridge (#185): enrich the store's rows with genres/duration/path; `POST /api/bridge/sync` |
 | `TONEARM_PLEX_URL` / `TONEARM_PLEX_TOKEN` | *(unset)* | opt-in Plex metadata bridge (#185), same surface as Jellyfin |
 | `TONEARM_BRIDGE_TIMEOUT` | `15` | per-request timeout for the Jellyfin/Plex bridge, seconds |
 |  |  | **Party API:** With `TONEARM_PARTY=1` and `TONEARM_STORE=1`, a host creates an invite via `POST /api/party`; guests join at `/party/join?invite=…`, search catalog songs, suggest and vote, and can listen to the host's live stream. Guest keys are party-only. Host API write authentication is required to moderate, rotate invites, and close a party. |

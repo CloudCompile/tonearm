@@ -531,7 +531,8 @@ class Browser:
                 return
             try:
                 self._raw_call("Runtime.evaluate", expression=PING_JS,
-                               returnByValue=True, deadline_s=10)
+                               returnByValue=True, deadline_s=10,
+                               priority=PRIORITY_BACKGROUND)
             except Exception as e:
                 fails = self._wd["consecutive_failures"] + 1
                 log.warning("watchdog: ping %d/%d failed (%s)", fails,

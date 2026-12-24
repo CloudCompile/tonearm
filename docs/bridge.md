@@ -2,8 +2,8 @@
 
 The local store's `library` rows carry Apple's metadata. A self-hosted
 Jellyfin or Plex server knows the same tracks with richer tags (genres,
-bitrate, codec, file path). The bridge is an **opt-in, read-only**
-enrichment path in both directions:
+duration, file path). The bridge is an **opt-in, read-only** enrichment
+path in both directions:
 
 1. **Jellyfin/Plex → tonearm**: fetch the server's music library, match
    rows to the store's library by normalized `(artist, title)` (with an
