@@ -44,6 +44,7 @@ import uuid
 from collections import deque
 
 from . import __version__
+from .browser import PRIORITY_BACKGROUND
 from .config import config
 from .metrics import METRICS
 
@@ -664,13 +665,15 @@ class StreamWatcher(threading.Thread):
                 continue
             if not hooked:
                 try:
-                    self._mk.install_stream_hook()
+                    self._mk.install_stream_hook(
+                        priority=PRIORITY_BACKGROUND)
                     hooked = True
                 except Exception as e:
                     log.debug("webhook hook install skipped: %s", e)
                     continue
             try:
-                entries = self._mk.drain_stream(self._seq)
+                entries = self._mk.drain_stream(
+                    self._seq, priority=PRIORITY_BACKGROUND)
             except Exception as e:
                 log.debug("webhook drain skipped: %s", e)
                 continue

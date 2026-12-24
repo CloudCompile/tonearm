@@ -21,7 +21,7 @@ from fastapi import APIRouter
 from .. import musickit as mk
 from .. import sweeps as sweeps_mod
 from .. import webhooks
-from ..browser import BrowserError
+from ..browser import BrowserError, PRIORITY_USER
 from ..config import config
 from ..errors import ApiError
 from ..models import (DedupePlan, DedupeReport, NeverPlayedPlan, RatePlan,
@@ -49,7 +49,7 @@ router = APIRouter(prefix="/write/sweeps", tags=["sweeps (batch, dry-run default
 @router.get("/dedupe", response_model=DedupePlan)
 def dedupe_plan():
     """Dry-run: groups of duplicate library rows. Nothing is touched."""
-    plan = sweeps_mod.dedupe_from_rows(sweeps_mod.all_library_songs())
+    plan = sweeps_mod.dedupe_from_rows(sweeps_mod.all_library_songs(priority=PRIORITY_USER))
     return {**plan, "note": "dry-run only — POST with execute=1 to apply "
                             "(keeps the first row of each group)"}
 
@@ -87,7 +87,7 @@ def rate_plan(artist: str = None, album: str = None, limit: int = 500):
     """Dry-run: which library songs a batch-rate would heart.
     (Execution re-checks each song's current rating and skips hearts.)"""
     picked = sweeps_mod.rate_candidates_from_rows(
-        sweeps_mod.all_library_songs(), artist=artist, album=album,
+        sweeps_mod.all_library_songs(priority=PRIORITY_USER), artist=artist, album=album,
         limit=limit)
     return {"would_heart": len(picked), "songs": picked,
             "note": "dry-run only — POST with execute=1 to apply. "
@@ -133,7 +133,7 @@ def never_played(limit: int = 100, offset: int = 0):
     `play_count_available: false` rather than pretending every song is
     unplayed."""
     return sweeps_mod.never_played_from_rows(
-        sweeps_mod.all_library_songs(), limit=limit, offset=offset)
+        sweeps_mod.all_library_songs(priority=PRIORITY_USER), limit=limit, offset=offset)
 
 
 # ---------------------------------------------------------------- digest
@@ -143,4 +143,4 @@ def digest():
     """Dry-run digest: dedupe + never-played from ONE library walk.
     The same payload is emitted as `sweep.digest` on the scheduled cadence
     (TONEARM_DIGEST_INTERVAL + TONEARM_WEBHOOKS=1)."""
-    return sweeps_mod.build_digest()
+    return sweeps_mod.build_digest(priority=PRIORITY_USER)

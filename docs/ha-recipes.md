@@ -176,3 +176,67 @@ nc -l 8123 &   # then register http://localhost:8123 as the hook
 
 That's the whole integration: tonearm POSTs JSON where you point it, HA
 runs YAML when it wants to. No bridges, no brokers.
+
+## 6. Voice control: "play some ISOxo" (#187)
+
+`POST /api/voice/command` maps one utterance onto the catalog + playback
+surface. It is the intent-mapping layer the HA `rest_command` recipe above
+was missing: transport verbs, shuffle/repeat/volume, and "play <query>"
+(optionally "the album/playlist/artist X", "… by <artist>") all resolve to
+a structured action, and `execute: false` is a dry run for previews.
+
+```bash
+curl -X POST http://tonearm:8188/api/voice/command \
+  -H 'Authorization: Bearer <TONEARM_API_KEY>' \
+  -H 'Content-Type: application/json' \
+  -d '{"text": "play some ISOxo"}'
+# -> {"intent": "play_query", "executed": true,
+#     "action": {"type": "play_song", "id": "…"}, "result": {…}}
+```
+
+### Home Assistant Assist
+
+Point an `intent_script` at the endpoint (Assist's `sentence` trigger
+captures the whole utterance as `{{ trigger.sentence }}`):
+
+```yaml
+rest_command:
+  tonearm_voice:
+    url: http://tonearm:8188/api/voice/command
+    method: POST
+    headers:
+      Authorization: "Bearer <TONEARM_API_KEY>"
+      Content-Type: "application/json"
+    payload: '{"text": "{{ text }}"}'
+
+intent_script:
+  TonearmVoice:
+    speech:
+      text: "{{ response.result.picked.name if response.result and response.result.picked else 'Done' }}"
+    action:
+      - service: rest_command.tonearm_voice
+        data:
+          text: "{{ trigger.sentence }}"
+        response_variable: response
+```
+
+A custom sentence in `configuration.yaml`:
+
+```yaml
+conversation:
+  intents:
+    TonearmVoice:
+      - "play {text}"
+      - "pause"
+      - "next"
+```
+
+### Alexa skill / local whisper
+
+Both are thin clients over the same endpoint: an Alexa skill's Lambda
+forwards the `IntentRequest` slot text as `{"text": …}` and speaks
+`result.picked.name` (or `error`); a local whisper box (whisper.cpp +
+a 20-line HTTP shim) does the same. No per-platform logic lives in
+tonearm — the mapping is one deterministic parser (`tonearm/voice.py`),
+so all three platforms behave identically. Unmatched utterances return
+`intent: "unmatched"` with an `error` instead of guessing.

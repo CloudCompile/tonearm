@@ -26,6 +26,8 @@ from .routes import (library, favorites, playback, passthrough, catalog,
                      audit as audit_routes, batch as batch_routes,
                      device as device_routes)
 from .routes import party as party_routes
+from .routes import voice as voice_routes
+from .routes import bridge as bridge_routes
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -453,6 +455,8 @@ app.include_router(serial_bridge_router)  # /serial-ws + /api/device/serial/* (p
 app.include_router(batch_routes.router, prefix="/api")
 app.include_router(device_routes.router, prefix="/api")
 app.include_router(party_routes.router, prefix="/api")
+app.include_router(voice_routes.router, prefix="/api")
+app.include_router(bridge_routes.router, prefix="/api")
 if config.mock_enabled:
     # break-ui fixtures: mock mode only, never in a production process
     from .routes import dev as dev_routes

@@ -190,6 +190,21 @@ class Config:
     smartlist_min_refresh: int = int(os.environ.get(
         "TONEARM_SMARTLIST_MIN_REFRESH", "300"))
 
+    # --- Jellyfin / Plex metadata bridge (v1.0 #185, opt-in) ---
+    # OFF by default: setting a URL is the opt-in. The bridge reads the
+    # server's music library and enriches the local store's rows with
+    # genres/bitrate/path (schema v5 `track_metadata`); it never writes
+    # back to Jellyfin/Plex and never modifies Apple's raw attributes.
+    jellyfin_url: str = os.environ.get("TONEARM_JELLYFIN_URL", "").rstrip("/")
+    jellyfin_api_key: str = os.environ.get("TONEARM_JELLYFIN_API_KEY", "")
+    plex_url: str = os.environ.get("TONEARM_PLEX_URL", "").rstrip("/")
+    plex_token: str = os.environ.get("TONEARM_PLEX_TOKEN", "")
+    bridge_timeout: float = float(os.environ.get("TONEARM_BRIDGE_TIMEOUT", "15"))
+
+    @property
+    def bridge_enabled(self):
+        return bool(self.jellyfin_url or self.plex_url)
+
     # --- mock mode (v0.4) ---
     # TONEARM_MOCK=1 serves the full API from seeded synthetic fixtures — no
     # Apple account, no Chrome, no network. For UI devs, contributors and

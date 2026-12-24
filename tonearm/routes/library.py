@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException
 
 from .. import musickit as mk
 from .. import exporter
-from ..browser import BrowserError
+from ..browser import BrowserError, PRIORITY_USER
 from ..errors import ApiError
 from ..models import (DiffAdded, DiffAll, DiffRemoved, DiffUpdated, ItemList,
                       ItemRow, LibraryExport, LibraryItem, LibraryList,
@@ -64,7 +64,8 @@ def export_library(songs_limit: int = 100000):
     Point a cron at this for backups; the output is a complete restore
     reference (ids) if the library is ever lost."""
     try:
-        return exporter.build_export(mk, songs_limit=songs_limit)
+        return exporter.build_export(mk, songs_limit=songs_limit,
+                                     priority=PRIORITY_USER)
     except BrowserError as e:
         raise HTTPException(502, str(e))
 

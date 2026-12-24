@@ -30,16 +30,107 @@ MUSIC_URL = "https://music.apple.com/"
 # dead-simple liveness probe for the renderer (bounded by deadline_s)
 PING_JS = "(() => 1 + 1)()"
 
+# CDP eval priorities (#188): playback must never sit behind a background
+# library walk or a user read. Higher number = served first; FIFO within a
+# priority. The websocket itself stays strictly serialized (one recv loop),
+# so this is a priority queue in front of the single lock, not extra lanes.
+PRIORITY_BACKGROUND = 0
+PRIORITY_USER = 1
+PRIORITY_PLAYBACK = 2
+PRIORITY_NAMES = {
+    PRIORITY_BACKGROUND: "background",
+    PRIORITY_USER: "user",
+    PRIORITY_PLAYBACK: "playback",
+}
+
+
+def priority_name(priority):
+    return PRIORITY_NAMES.get(priority, str(priority))
+
 
 class BrowserError(RuntimeError):
     pass
+
+
+class PriorityLock:
+    """Reentrant lock with priority handoff (playback > user > background).
+
+    Same-thread reentry is allowed (the watchdog and _connect rely on the
+    old RLock's reentrancy). Waiters are woken highest-priority-first, FIFO
+    within a priority; a timed-out waiter is removed atomically so it can
+    never be handed a lock it no longer wants."""
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._owner = None
+        self._depth = 0
+        self._seq = 0
+        self._waiters = []
+
+    def acquire(self, timeout=-1, priority=PRIORITY_USER):
+        me = threading.get_ident()
+        deadline = None if timeout is None or timeout < 0 \
+            else time.monotonic() + timeout
+        with self._cond:
+            if self._owner == me:
+                self._depth += 1
+                return True
+            if self._owner is None and not self._waiters:
+                self._owner = me
+                self._depth = 1
+                return True
+            self._seq += 1
+            waiter = {"thread": me, "priority": priority,
+                      "seq": self._seq, "granted": False}
+            self._waiters.append(waiter)
+            while not waiter["granted"]:
+                if deadline is None:
+                    self._cond.wait()
+                else:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        try:
+                            self._waiters.remove(waiter)
+                        except ValueError:
+                            pass
+                        return False
+                    self._cond.wait(remaining)
+            return True
+
+    def release(self):
+        me = threading.get_ident()
+        with self._cond:
+            if self._owner != me:
+                raise RuntimeError("release unlocked lock")
+            self._depth -= 1
+            if self._depth > 0:
+                return
+            if self._waiters:
+                # highest priority first, then oldest waiter
+                best = max(self._waiters,
+                           key=lambda w: (w["priority"], -w["seq"]))
+                self._waiters.remove(best)
+                best["granted"] = True
+                self._owner = best["thread"]
+                self._depth = 1
+                self._cond.notify_all()
+            else:
+                self._owner = None
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.release()
+        return False
 
 
 class Browser:
     """Owns the single Music tab. All methods are thread-safe."""
 
     def __init__(self):
-        self._lock = threading.RLock()
+        self._lock = PriorityLock()
         self._ws = None
         self._target_id = None
         self._n = 0
@@ -252,28 +343,32 @@ class Browser:
         except Exception:
             return None
 
-    def _raw_call(self, method, deadline_s=60, **params):
+    def _raw_call(self, method, deadline_s=60, priority=None, **params):
         """One CDP command on the existing socket. No reconnect, no retry —
         callers decide. The recv loop is hard-bounded so a zombie renderer
         can never pin a worker thread."""
         t0 = time.time()
         try:
             result = self._raw_call_inner(method, deadline_s=deadline_s, **params)
-            self._record_call(method, params, time.time() - t0, ok=True)
+            self._record_call(method, params, time.time() - t0, ok=True,
+                              priority=priority)
             return result
         except Exception as e:
             self._record_call(method, params, time.time() - t0, ok=False,
-                              error=str(e)[:160])
+                              error=str(e)[:160], priority=priority)
             raise
 
-    def _record_call(self, method, params, dt, ok, error=None):
+    def _record_call(self, method, params, dt, ok, error=None, priority=None):
         try:
             what = str(params.get("expression") or method)[:120]
+            entry = {
+                "ts": round(time.time(), 3), "call": method,
+                "what": what, "ms": round(dt * 1000), "ok": ok,
+                **({"error": error} if error else {})}
+            if priority is not None:
+                entry["priority"] = priority_name(priority)
             with self._recent_lock:
-                self._recent.append({
-                    "ts": round(time.time(), 3), "call": method,
-                    "what": what, "ms": round(dt * 1000), "ok": ok,
-                    **({"error": error} if error else {})})
+                self._recent.append(entry)
         except Exception:
             pass                     # diagnostics must never break the call
 
@@ -299,7 +394,14 @@ class Browser:
         what = params.get("expression") or params
         raise BrowserError(f"{method} timed out after {deadline_s}s: {str(what)[:120]}")
 
-    def call(self, method, deadline_s=60, **params):
+    def _acquire_lock(self, timeout, priority):
+        """Acquire the CDP lock with a priority. Tolerates a plain RLock
+        injected by tests (no priority kwarg)."""
+        if isinstance(self._lock, PriorityLock):
+            return self._lock.acquire(timeout=timeout, priority=priority)
+        return self._lock.acquire(timeout=timeout)
+
+    def call(self, method, deadline_s=60, priority=PRIORITY_USER, **params):
         """Raw CDP command. The lock wait is bounded, but a BUSY lock is
         retried without ever touching the socket (#174, found live): a
         busy-waiter that closed the shared ws killed the lock-HOLDER's
@@ -307,16 +409,21 @@ class Browser:
         layer stormed 'CDP busy' for minutes while SSE and playback
         starved. Only a genuine socket failure closes+reconnects; an eval
         timeout keeps the socket (msg ids disambiguate any late reply),
-        because a stuck renderer is the WATCHDOG's problem, not ours."""
+        because a stuck renderer is the WATCHDOG's problem, not ours.
+
+        `priority` (#188) decides who gets the lock first when several
+        callers are queued: playback > user reads/writes > background walks.
+        The socket stays serialized — priority only reorders the waiters."""
         last = None
         for attempt in (1, 2):
-            if not self._lock.acquire(timeout=15):
+            if not self._acquire_lock(15, priority):
                 last = BrowserError("CDP busy — another call is in flight")
                 continue                      # retry the wait; socket untouched
             try:
                 if self._ws is None:
                     self._connect()
-                return self._raw_call(method, deadline_s=deadline_s, **params)
+                return self._raw_call(method, deadline_s=deadline_s,
+                                      priority=priority, **params)
             except (websocket.WebSocketException, OSError,
                     json.JSONDecodeError, AttributeError) as e:
                 last = e
@@ -329,15 +436,16 @@ class Browser:
                 self._lock.release()
         raise last
 
-    def eval(self, js, timeout=60):
+    def eval(self, js, timeout=60, priority=PRIORITY_USER):
         """Evaluate JS (must be IIFE-wrapped or async IIFE), return the value.
         `timeout` is enforced CLIENT-side: Runtime.evaluate has no timeout
         parameter (passing one is silently ignored by CDP), and an
         awaitPromise eval on a promise that never resolves would otherwise
-        hang the full call deadline."""
+        hang the full call deadline. `priority` is forwarded to call()."""
         t0 = time.time()
         res = self.call("Runtime.evaluate", expression=js, awaitPromise=True,
-                        returnByValue=True, deadline_s=max(timeout, 5))
+                        returnByValue=True, deadline_s=max(timeout, 5),
+                        priority=priority)
         dt = time.time() - t0
         METRICS.observe("tonearm_cdp_eval_duration_seconds", dt,
                         help_text="CDP Runtime.evaluate latency (all evals, "
@@ -405,7 +513,7 @@ class Browser:
                 log.error("watchdog tick crashed (kept alive): %s", e)
 
     def _watchdog_tick(self):
-        if not self._lock.acquire(timeout=0.5):
+        if not self._acquire_lock(0.5, PRIORITY_BACKGROUND):
             self._wd_set(ok="skipped: request in flight")   # load, not death
             return
         try:

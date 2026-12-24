@@ -22,6 +22,7 @@ import uuid
 from fastapi import APIRouter
 
 from .. import smartlists as engine
+from ..browser import PRIORITY_USER
 from ..errors import ApiError
 from ..models import (Ok, Smartlist, SmartlistCreate, SmartlistPreview,
                       SmartlistRefresh, Smartlists, SmartlistUpdate)
@@ -151,7 +152,7 @@ def refresh(list_id: str):
     TONEARM_ENABLE_WRITES=1 (evaluation-only? use /preview)."""
     sl = _get_or_404(list_id)
     try:
-        return engine.materialize_list(sl)
+        return engine.materialize_list(sl, priority=PRIORITY_USER)
     except engine.SmartlistWritesDisabled as e:
         raise _writes_disabled(e)
     except StoreDisabled as e:

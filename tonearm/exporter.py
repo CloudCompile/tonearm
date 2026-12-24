@@ -16,6 +16,7 @@ import os
 import threading
 import time
 
+from .browser import PRIORITY_BACKGROUND
 from .config import config
 
 log = logging.getLogger("tonearm.exporter")
@@ -31,13 +32,17 @@ def export_dir():
                         "exports")
 
 
-def build_export(mk_mod, songs_limit=100000):
+def build_export(mk_mod, songs_limit=100000, priority=PRIORITY_BACKGROUND):
     """The full library dump — same shape as GET /api/library/export.
-    Heavy by design: walks every song and every playlist's tracks."""
+    Heavy by design: walks every song and every playlist's tracks.
+    `priority` (#188) defaults to BACKGROUND for the scheduler; the
+    interactive route passes USER so a backup walk yields to playback."""
     songs = mk_mod.paginated("/v1/me/library/songs?limit=100",
-                             lambda d: d.get("data", []))[:songs_limit]
+                             lambda d: d.get("data", []),
+                             priority=priority)[:songs_limit]
     playlists = mk_mod.paginated("/v1/me/library/playlists?limit=100",
-                                 lambda d: d.get("data", []))
+                                 lambda d: d.get("data", []),
+                                 priority=priority)
     return {
         "exported_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "song_count": len(songs),
@@ -46,7 +51,8 @@ def build_export(mk_mod, songs_limit=100000):
         "playlists": [{"id": p["id"],
                        "name": p.get("attributes", {}).get("name"),
                        "tracks": [mk_mod.song_row(t) for t in
-                                  mk_mod.playlist_tracks(p["id"])]}
+                                  mk_mod.playlist_tracks(p["id"],
+                                                         priority=priority)]}
                       for p in playlists],
     }
 

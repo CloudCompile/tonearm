@@ -40,6 +40,25 @@ Release notes for each version are drafted by `scripts/release_notes.py`
   firmware-file fetch answers 502 instead of a bare 500.
 
 ### Added
+- **CDP eval priorities** (#188): `PriorityLock` in `tonearm/browser.py`
+  serves playback evals before user reads and background walks (FIFO within
+  a priority, reentrant same-thread) while keeping the single websocket
+  serialized. `Browser.call`/`eval` take `priority`; `musickit` playback
+  helpers default to PLAYBACK, reads to USER; snapshot/history/exporter/
+  watcher/digest/smartlists/webhooks/lastfm walks pass BACKGROUND.
+  `/api/debug` recent calls carry `priority`.
+- **Voice-control skill** (#187): `POST /api/voice/command` maps one
+  utterance ("play some ISOxo", "pause", "play the album X by Y", shuffle/
+  repeat/volume) onto catalog search + playback; `execute: false` is a dry
+  run; HA Assist / Alexa / local whisper wiring in `docs/ha-recipes.md` §6.
+- **Jellyfin/Plex metadata bridge** (#185, opt-in): `TONEARM_JELLYFIN_URL` /
+  `TONEARM_PLEX_URL` enable `GET /api/bridge/status`, `POST /api/bridge/sync`
+  and `GET /api/bridge/library`; matched rows land in the store's schema v5
+  `track_metadata` table (stdlib-only, read-only, unmatched reported).
+- **Multi-account spike** (#48, #121, #122): outcome is **run two
+  instances** — per-instance profile/CDP/port/sink/store/keys recipe in
+  `docs/multi-account.md`; the in-process selector header (#122) was gated
+  on the spike greenlighting and is not built.
 - **Listening parties** (#49, #123–#125): invite-only party queue on the one
   session. The host creates an invite (`POST /api/party`), guests join at
   `/party/join?invite=…` with party-only keys limited to catalog search,

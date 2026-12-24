@@ -181,17 +181,21 @@ their sub-issues (#132–#137); the two P2s (#185, #187) moved to Moonshots.
 - [x] **`v1.0.0-rc.1`** — fixes only; the deprecation cycles from v0.8
       run; the live install soaks it for real (this box); docs get their
       final pass `S P0`
-- [ ] **`v1.0.0`** — when the surface is stable, documented, backed up,
+- [x] **`v1.0.0`** — when the surface is stable, documented, backed up,
       and observable. The freeze policy owns everything after.
 - [x] **Party mode** — shared queue with voting on the one session; landed
       on `main` after `v1.0.0-rc.1`, so it ships in 1.0.0. Invite-only
       guests with party-only keys, catalog-only suggestions, votes, the
       vote leader slotted by `playNext` near track end, caps and
       store-backed state `L P2` (#49, #123–#125)
-- [ ] **CDP eval priorities** — playback evals never queue behind a
-      background walk (one eval lock today; a background walk mid-page-load
-      can delay a play) `M P2` (#188 — design pass, depends on how #174's
-      fix holds up)
+- [x] **CDP eval priorities** — playback evals never queue behind a
+      background walk `M P2` (#188 — `PriorityLock` in `tonearm/browser.py`:
+      playback > user reads/writes > background walks, FIFO within a
+      priority, reentrant same-thread; the websocket stays serialized, only
+      the waiters are reordered. `Browser.call`/`eval` take `priority`;
+      `musickit` playback helpers default to PLAYBACK, reads to USER;
+      snapshot/history/exporter/watcher/digest/smartlists/webhooks/lastfm
+      walks pass BACKGROUND. `/api/debug` recent calls carry `priority`.)
 
 *(Moonshots graduated: batch endpoint, multi-storefront, the bridges and
 recipes — all scheduled above. New moonshots land here when they show up.)*
@@ -201,20 +205,25 @@ recipes — all scheduled above. New moonshots land here when they show up.)*
 *No agreed design, no release target. A spike earns a versioned milestone.*
 GitHub milestone: `Moonshots — unscheduled`.
 
-- [ ] **Jellyfin/Plex metadata bridge** — enrich the store's rows with
+- [x] **Jellyfin/Plex metadata bridge** — enrich the store's rows with
       Jellyfin/Plex metadata, or expose tonearm's now-playing/history to
-      them as a metadata source. Shape TBD by a research spike; rides the
-      store's play archive `L P2` (#185)
-- [ ] **Multi-account support** — a second Apple profile behind a selector
-      header. Transferred from v0.7: the CDP layer's one-persistent-tab
-      flatness is load-bearing, each account needs its own sink + pipeline,
-      so a research spike comes first and the outcome may honestly be
-      "run two instances" `L P2` (#48, #121–#122)
-- [ ] **Voice-control skill** — "play some ISOxo" via a voice assistant.
-      Platform TBD (HA Assist / Alexa skill / local whisper);
-      `docs/ha-recipes.md` is the proof of concept, a real skill needs
-      intent mapping onto `/api/catalog/search` + `/api/playback/*`
-      `M P2` (#187)
+      them as a metadata source `L P2` (#185 — `tonearm/bridge.py`,
+      `/api/bridge/*`, store schema v5 `track_metadata`, opt-in
+      `TONEARM_JELLYFIN_URL` / `TONEARM_PLEX_URL`; findings + matching
+      rules in `docs/bridge.md`)
+- [x] **Multi-account support** — a second Apple profile. Transferred from
+      v0.7: the CDP layer's one-persistent-tab flatness is load-bearing,
+      each account needs its own sink + pipeline `L P2` (#48, #121–#122 —
+      spike outcome: **run two instances**; per-instance profile/CDP/port/
+      sink/store/keys recipe in `docs/multi-account.md`. #122's in-process
+      selector header was gated on the spike greenlighting and is not
+      built.)
+- [x] **Voice-control skill** — "play some ISOxo" via a voice assistant.
+      `M P2` (#187 — `POST /api/voice/command` maps transport verbs,
+      shuffle/repeat/volume and "play <query>" (album/playlist/artist/by
+      artist) onto catalog search + playback; `tonearm/voice.py` is the
+      deterministic parser, `execute: false` is a dry run; HA Assist /
+      Alexa / local whisper wiring in `docs/ha-recipes.md` §6)
 
 ## Non-goals
 

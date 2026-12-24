@@ -251,7 +251,7 @@ class MockKit:
 
     # ------------------------------------------------------------ player
 
-    def now_playing(self):
+    def now_playing(self, priority=None):
         self._maybe_advance()
         if not self._queue:
             return {"isPlaying": False, "state": 0, "title": None,
@@ -267,11 +267,11 @@ class MockKit:
                 "artworkUrl": None, "progress": self._progress(),
                 "elapsedMs": self._elapsed_ms()}
 
-    def playback_settings(self):
+    def playback_settings(self, priority=None):
         return {"shuffle": self.shuffle, "repeat": self.repeat,
                 "volume": self.volume, "isPlaying": self.is_playing}
 
-    def snapshot(self):
+    def snapshot(self, priority=None):
         st = self.playback_settings()
         st.update(self.now_playing())
         st["queue"] = self.queue_items()
@@ -284,10 +284,10 @@ class MockKit:
                  "artist": (s.get("attributes", {}) or {}).get("artistName"),
                  "kind": s.get("type")} for s in self._queue]
 
-    def queue(self):
+    def queue(self, priority=None):
         return self.queue_items()
 
-    def play_song(self, catalog_id):
+    def play_song(self, catalog_id, priority=None):
         s = self.by_catalog_id.get(str(catalog_id))
         if not s:
             raise BrowserErrorMock(f"no such catalog song {catalog_id}")
@@ -297,7 +297,7 @@ class MockKit:
         self._track_started = time.time()
         self._push("nowPlayingItemDidChange")
 
-    def play_collection(self, kind, resource_id):
+    def play_collection(self, kind, resource_id, priority=None):
         pool = self.by_library_id.get(str(resource_id))
         tracks = (((pool or {}).get("relationships") or {})
                   .get("tracks", {}).get("data"))
@@ -309,14 +309,14 @@ class MockKit:
         self._track_started = time.time()
         self._push("nowPlayingItemDidChange")
 
-    def queue_add(self, catalog_id, play_next=False):
+    def queue_add(self, catalog_id, play_next=False, priority=None):
         s = self.by_catalog_id.get(str(catalog_id))
         if not s:
             raise BrowserErrorMock(f"no such catalog song {catalog_id}")
         self._queue.insert(1 if play_next else len(self._queue), s)
         self._push("queueItemsDidChange")
 
-    def queue_reorder(self, ids):
+    def queue_reorder(self, ids, priority=None):
         """Whole-list PUT semantics (#87): the queue becomes EXACTLY this
         order; the playhead stays on the same track (at its new index)."""
         by_id = {s.get("id"): s for s in self._queue}
@@ -328,7 +328,7 @@ class MockKit:
         self.qi = self._queue.index(by_id[cur]) if cur in by_id else 0
         self._push("queueItemsDidChange")
 
-    def playback_command(self, cmd):
+    def playback_command(self, cmd, priority=None):
         """Same verb contract as the real layer (routes allow exactly
         play | pause | toggle | next | previous — anything else raises)."""
         if cmd not in ("play", "pause", "toggle", "next", "previous"):
@@ -353,10 +353,10 @@ class MockKit:
         self._push("playbackStateDidChange")
         return True
 
-    def playback_property(self, name):
+    def playback_property(self, name, priority=None):
         return getattr(self, name) if name != "isPlaying" else self.is_playing
 
-    def set_playback_property(self, name, value):
+    def set_playback_property(self, name, value, priority=None):
         if name == "volume":
             self.volume = float(value)
             self._push("volumeDidChange")
@@ -371,10 +371,10 @@ class MockKit:
 
     # ------------------------------------------------------------- stream
 
-    def install_stream_hook(self):
+    def install_stream_hook(self, priority=None):
         return True           # the hook is conceptually always installed
 
-    def drain_stream(self, after_seq=0):
+    def drain_stream(self, after_seq=0, priority=None):
         self._maybe_advance()
         self._tick()
         return [e for e in self._events if e["seq"] > after_seq]
@@ -401,7 +401,7 @@ class MockKit:
                        ("name", "artistName", "albumName")).lower()
         return term.lower() in hay
 
-    def api_music(self, path, timeout=90, fresh=False):
+    def api_music(self, path, timeout=90, fresh=False, priority=None):
         parsed = urllib.parse.urlsplit(path)
         q = urllib.parse.parse_qs(parsed.query)
         p = parsed.path
@@ -552,7 +552,7 @@ class MockKit:
 
         raise BrowserErrorMock(f"mock has no fixture for {path.split('?')[0]}")
 
-    def raw_api(self, path, method="GET", body=None, timeout=60, fresh=False):
+    def raw_api(self, path, method="GET", body=None, timeout=60, fresh=False, priority=None):
         parsed = urllib.parse.urlsplit(path)
         q = urllib.parse.parse_qs(parsed.query)
         p = parsed.path
@@ -672,14 +672,14 @@ class MockKit:
 
     # ------------------------------------------------- favorites playlist
 
-    def find_library_playlist(self, name, fresh=False):
+    def find_library_playlist(self, name, fresh=False, priority=None):
         for p in self.playlists:
             if ((p.get("attributes") or {}).get("name") or "").lower() == \
                     (name or "").lower() and not p.get("_deleted"):
                 return p["id"]
         return None
 
-    def playlist_tracks(self, playlist_id, fresh=False):
+    def playlist_tracks(self, playlist_id, fresh=False, priority=None):
         pl = self.by_library_id.get(playlist_id)
         if not pl:
             return []
@@ -742,7 +742,7 @@ def install(mk_module):
 
 
 def _mock_paginated(mock):
-    def paginated(first_path, extract, fresh=False):
+    def paginated(first_path, extract, fresh=False, priority=None):
         out, url = [], first_path
         while url:
             data = mock.api_music(url)
@@ -756,7 +756,7 @@ def _mock_paginated(mock):
 
 
 def _mock_set_favorite(mock):
-    def set_favorite(kind, resource_id, favorited):
+    def set_favorite(kind, resource_id, favorited, priority=None):
         mock.raw_api(f"/v1/me/favorites?ids[{kind}]={resource_id}",
                      method="POST" if favorited else "DELETE")
         return True
@@ -764,7 +764,7 @@ def _mock_set_favorite(mock):
 
 
 def _mock_rate_song(mock):
-    def rate_song(song_id, like):
+    def rate_song(song_id, like, priority=None):
         mock.raw_api(f"/v1/me/ratings/songs/{song_id}",
                      method="PUT" if like else "DELETE")
         return True
@@ -772,7 +772,7 @@ def _mock_rate_song(mock):
 
 
 def _mock_get_rating(mock):
-    def get_rating(song_id, fresh=False):
+    def get_rating(song_id, fresh=False, priority=None):
         data = mock.raw_api(f"/v1/me/ratings/songs/{song_id}")
         rows = data.get("data", [])
         return rows[0].get("attributes", {}).get("value") if rows else 0
@@ -780,14 +780,14 @@ def _mock_get_rating(mock):
 
 
 def _mock_library_add(mock):
-    def library_add(catalog_ids):
+    def library_add(catalog_ids, priority=None):
         ids = ",".join(str(i) for i in catalog_ids)
         return mock.raw_api(f"/v1/me/library?ids[songs]={ids}", method="POST")
     return library_add
 
 
 def _mock_library_remove(mock):
-    def library_remove(library_song_ids):
+    def library_remove(library_song_ids, priority=None):
         for lid in library_song_ids:
             mock.raw_api(f"/v1/me/library/songs/{lid}", method="DELETE")
         return True
@@ -795,21 +795,21 @@ def _mock_library_remove(mock):
 
 
 def _mock_library_add_albums(mock):
-    def library_add_albums(catalog_album_ids):
+    def library_add_albums(catalog_album_ids, priority=None):
         ids = ",".join(str(i) for i in catalog_album_ids)
         return mock.raw_api(f"/v1/me/library?ids[albums]={ids}", method="POST")
     return library_add_albums
 
 
 def _mock_library_remove_album(mock):
-    def library_remove_album(library_album_id):
+    def library_remove_album(library_album_id, priority=None):
         return mock.raw_api(f"/v1/me/library/albums/{library_album_id}",
                             method="DELETE")
     return library_remove_album
 
 
 def _mock_playlist_create(mock):
-    def playlist_create(name, description=""):
+    def playlist_create(name, description="", priority=None):
         data = mock.raw_api(me_lib_playlist_path(), method="POST",
                             body={"attributes": {"name": name,
                                                  "description": description}})
@@ -818,7 +818,7 @@ def _mock_playlist_create(mock):
 
 
 def _mock_playlist_add_tracks(mock):
-    def playlist_add_tracks(playlist_id, catalog_ids):
+    def playlist_add_tracks(playlist_id, catalog_ids, priority=None):
         ids = ",".join(str(i) for i in catalog_ids)
         return mock.raw_api(
             f"{me_lib_playlist_path()}/{playlist_id}/tracks?ids[songs]={ids}",
@@ -827,7 +827,7 @@ def _mock_playlist_add_tracks(mock):
 
 
 def _mock_playlist_set_tracks(mock):
-    def playlist_set_tracks(playlist_id, library_ids):
+    def playlist_set_tracks(playlist_id, library_ids, priority=None):
         return mock.raw_api(
             f"{me_lib_playlist_path()}/{playlist_id}/tracks",
             method="PUT", body={"ids": {"library-songs": list(library_ids)}})
@@ -835,7 +835,7 @@ def _mock_playlist_set_tracks(mock):
 
 
 def _mock_playlist_rename(mock):
-    def playlist_rename(playlist_id, name=None, description=None):
+    def playlist_rename(playlist_id, name=None, description=None, priority=None):
         attrs = {k: v for k, v in (("name", name),
                                    ("description", description)) if v}
         return mock.raw_api(f"{me_lib_playlist_path()}/{playlist_id}",
@@ -844,7 +844,7 @@ def _mock_playlist_rename(mock):
 
 
 def _mock_playlist_delete(mock):
-    def playlist_delete(playlist_id):
+    def playlist_delete(playlist_id, priority=None):
         return mock.raw_api(f"{me_lib_playlist_path()}/{playlist_id}",
                             method="DELETE")
     return playlist_delete

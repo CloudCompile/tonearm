@@ -102,6 +102,23 @@ Batch
 
 Takes a JSON body (see schema in `/docs`).
 
+### `GET /api/bridge/library`
+
+Library
+
+| Parameter | In | Required | Description |
+|---|---|---|---|
+| `limit` | query | no |  |
+| `offset` | query | no |  |
+
+### `GET /api/bridge/status`
+
+Status
+
+### `POST /api/bridge/sync`
+
+Sync
+
 ### `GET /api/catalog/charts`
 
 Charts
@@ -181,6 +198,18 @@ Catalog Relationship
 ### `GET /api/debug`
 
 Debug
+
+### `GET /api/dev/party-fixtures`
+
+List Party Fixtures
+
+### `POST /api/dev/party-fixtures`
+
+Seed Party Fixtures
+
+| Parameter | In | Required | Description |
+|---|---|---|---|
+| `set` | query | no |  |
 
 ### `GET /api/device/serial/console`
 
@@ -641,6 +670,12 @@ Refresh
 ### `GET /api/stream`
 
 Stream
+
+### `POST /api/voice/command`
+
+Voice Command
+
+Takes a JSON body (see schema in `/docs`).
 
 ### `GET /api/watcher`
 

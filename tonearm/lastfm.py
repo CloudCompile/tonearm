@@ -30,6 +30,7 @@ import time
 import urllib.parse
 import urllib.request
 
+from .browser import PRIORITY_BACKGROUND
 from .config import config
 
 log = logging.getLogger("tonearm.lastfm")
@@ -226,7 +227,8 @@ class Scrobbler(threading.Thread):
                 continue
             try:
                 from . import musickit as mk
-                entries = mk.drain_stream(self._seq)
+                entries = mk.drain_stream(self._seq,
+                                          priority=PRIORITY_BACKGROUND)
             except Exception as e:
                 log.debug("lastfm drain skipped: %s", e)
                 continue

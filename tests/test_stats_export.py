@@ -81,7 +81,7 @@ class TestStats(unittest.TestCase):
 class TestExporter(unittest.TestCase):
     def test_build_export_shape(self):
         class FakeMK:
-            def paginated(self, path, extract):
+            def paginated(self, path, extract, priority=None):
                 if "songs" in path:
                     return [{"id": "i.1", "attributes": {"name": "S"}},
                             {"id": "i.2", "attributes": {"name": "T"}}]
@@ -90,7 +90,7 @@ class TestExporter(unittest.TestCase):
             def song_row(self, t):
                 return {"id": t["id"]}
 
-            def playlist_tracks(self, pid):
+            def playlist_tracks(self, pid, priority=None):
                 return [{"id": "i.1", "attributes": {}}]
         out = build_export(FakeMK())
         self.assertEqual(out["song_count"], 2)

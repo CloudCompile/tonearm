@@ -30,6 +30,8 @@ nav:
   - "Field notes": field-notes.md
   - "Deprecation policy": deprecation.md
   - "Home Assistant recipes": ha-recipes.md
+  - "Multi-account: run two instances": multi-account.md
+  - "Jellyfin/Plex bridge": bridge.md
   - "Lyrics contract": lyrics-contract.md
   - "Harness: parity spot checks": harness-parity.md
 

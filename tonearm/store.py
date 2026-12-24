@@ -43,12 +43,13 @@ import sqlite3
 import threading
 import time
 
+from .browser import PRIORITY_BACKGROUND
 from .config import config
 from .metrics import METRICS
 
 log = logging.getLogger("tonearm.store")
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _MIGRATIONS = {
     1: """
@@ -154,6 +155,22 @@ _MIGRATIONS = {
         PRIMARY KEY(suggestion_id, guest_id));
     CREATE INDEX IF NOT EXISTS idx_party_suggestions ON party_suggestions(
         party_id, state, created_at);
+    """,
+    # v1.0 Jellyfin/Plex metadata bridge (#185): enriched metadata keyed by
+    # library_id. Additive — the library table's Apple attributes stay
+    # untouched; this table is the bridge's own layer.
+    5: """
+    CREATE TABLE IF NOT EXISTS track_metadata (
+        library_id TEXT PRIMARY KEY,
+        source TEXT NOT NULL,
+        source_id TEXT,
+        genres TEXT,                     -- JSON list
+        duration_ms INTEGER,
+        path TEXT,
+        raw TEXT,                        -- source row JSON
+        updated_at REAL);
+    CREATE INDEX IF NOT EXISTS idx_track_metadata_source
+        ON track_metadata(source);
     """,
 }
 
@@ -393,6 +410,74 @@ class Store:
         """Rows whose most recent walk predates `since` — gone from the
         library as of the last completed snapshot walk."""
         return self._rows_where("last_seen <= ?", (since,), limit, offset)
+
+    # ------------------------------------------------------- bridge metadata
+
+    def upsert_track_metadata(self, library_id, source, source_id=None,
+                              genres=None, duration_ms=None, path=None,
+                              raw=None):
+        """Persist one enriched row from the Jellyfin/Plex bridge (#185)."""
+        conn = self._require_conn()
+        with self._lock:
+            conn.execute(
+                "INSERT INTO track_metadata(library_id, source, source_id, "
+                "genres, duration_ms, path, raw, updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(library_id) DO UPDATE SET source=excluded.source, "
+                "source_id=excluded.source_id, genres=excluded.genres, "
+                "duration_ms=excluded.duration_ms, path=excluded.path, "
+                "raw=excluded.raw, updated_at=excluded.updated_at",
+                (library_id, source, source_id,
+                 json.dumps(genres or [], separators=(",", ":")),
+                 duration_ms, path,
+                 json.dumps(raw or {}, separators=(",", ":")),
+                 time.time()))
+            conn.commit()
+
+    def track_metadata(self, library_id):
+        conn = self._require_conn()
+        with self._lock:
+            r = conn.execute(
+                "SELECT library_id, source, source_id, genres, duration_ms, "
+                "path, raw, updated_at FROM track_metadata WHERE library_id=?",
+                (library_id,)).fetchone()
+        if r is None:
+            return None
+        return {"library_id": r[0], "source": r[1], "source_id": r[2],
+                "genres": json.loads(r[3]) if r[3] else [],
+                "duration_ms": r[4], "path": r[5],
+                "raw": json.loads(r[6]) if r[6] else {},
+                "updated_at": r[7]}
+
+    def track_metadata_count(self):
+        conn = self._require_conn()
+        with self._lock:
+            return conn.execute(
+                "SELECT COUNT(*) FROM track_metadata").fetchone()[0]
+
+    def library_with_metadata(self, limit=100, offset=0):
+        """Library rows joined with any bridge metadata (left join)."""
+        conn = self._require_conn()
+        with self._lock:
+            rows = conn.execute(
+                "SELECT l.library_id, l.catalog_id, l.name, l.artist, "
+                "l.album, l.duration_ms, l.kind, m.source, m.genres, "
+                "m.duration_ms, m.path FROM library l "
+                "LEFT JOIN track_metadata m ON m.library_id = l.library_id "
+                "ORDER BY l.name LIMIT ? OFFSET ?",
+                (limit, offset)).fetchall()
+        out = []
+        for r in rows:
+            out.append({
+                "library_id": r[0], "catalog_id": r[1], "name": r[2],
+                "artist": r[3], "album": r[4], "duration_ms": r[5],
+                "kind": r[6],
+                "metadata": ({"source": r[7],
+                              "genres": json.loads(r[8]) if r[8] else [],
+                              "duration_ms": r[9], "path": r[10]}
+                             if r[7] else None),
+            })
+        return out
 
     # ------------------------------------------------------------- stats
     # Pure local computation — no Apple calls. Aggregation in SQL, never
@@ -1054,13 +1139,15 @@ class HistoryWriter(threading.Thread):
                 # one-shot: the hook exists only once an SSE client connected
                 # (or we install it now). Idempotent JS — checks __tonearmHooked.
                 try:
-                    self._mk.install_stream_hook()
+                    self._mk.install_stream_hook(
+                        priority=PRIORITY_BACKGROUND)
                     hooked = True
                 except Exception as e:
                     log.debug("hook install skipped: %s", e)
                     continue
             try:
-                entries = self._mk.drain_stream(self._seq)
+                entries = self._mk.drain_stream(self._seq,
+                                                priority=PRIORITY_BACKGROUND)
             except Exception as e:
                 log.debug("history drain skipped: %s", e)
                 continue
@@ -1106,7 +1193,7 @@ class SnapshotScheduler(threading.Thread):
         def extract(data):
             return [self._mk.item_row(t) for t in data.get("data", [])]
         return self._mk.paginated("/v1/me/library/songs?limit=100", extract,
-                                  fresh=True)
+                                  fresh=True, priority=PRIORITY_BACKGROUND)
 
     def run_walk(self):
         """One complete walk. Returns a summary dict; safe to call directly
