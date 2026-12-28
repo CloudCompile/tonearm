@@ -1,0 +1,46 @@
+[package]
+name = "tonearm"
+version = "1.0.0-rc.1"
+edition = "2021"
+description = "A personal, self-hosted Apple Music API driven through your own logged-in web player session."
+license = "MIT"
+
+[lib]
+name = "tonearm"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tonearm"
+path = "src/main.rs"
+
+[dependencies]
+async-stream = "0.3"
+axum = { version = "0.8", features = ["ws", "multipart"] }
+base64 = "0.22"
+bytes = "1"
+futures-util = "0.3"
+hmac = "0.12"
+http = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+rand = "0.8"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rusqlite = { version = "0.34", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = "0.28"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
+url = "2"
+urlencoding = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio-tungstenite = "0.28"
+
+[profile.release]
+strip = true
+lto = "thin"

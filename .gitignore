@@ -1,6 +1,4 @@
-.venv/
-__pycache__/
-*.pyc
+target/
 .env
 chrome-profile/
 # ESPHome device credentials (Wi-Fi passwords, keys) — never commit
@@ -9,3 +7,4 @@ firmware/**/secrets.yaml
 tonearm/web-dist/
 web/node_modules/
 plugins/opencode-tonearm/node_modules/
+*.log

@@ -1,8 +1,6 @@
 # keep the build context lean — the web build happens in the node stage
 .git/
-.venv/
-__pycache__/
-*.pyc
+target/
 chrome-profile/
 web/node_modules/
 tonearm/web-dist/
