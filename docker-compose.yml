@@ -1,6 +1,6 @@
 # VPS quickstart:
 #   docker compose up -d
-#   docker compose exec tonearm python -m tonearm.login   # needs a display — see README
+#   docker compose exec tonearm tonearm login   # needs a display — see README
 #   curl localhost:8188/health
 services:
   tonearm:

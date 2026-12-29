@@ -34,24 +34,18 @@ jobs:
 
       - name: Install generator tooling
         run: |
-          # the app itself (the mock server must boot) + generators
-          pip install -r requirements.txt
           pip install openapi-python-client ruff build
         # ruff is NOT optional: the generator's post-gen hook hard-fails
         # without it (output is still written, but the step exits 2)
 
-      - name: Dump the real schema from a mock server (no Chrome, no Apple)
+      - name: Load the committed schema snapshot
         run: |
-          TONEARM_MOCK=1 TONEARM_AUTO_CHROME=0 TONEARM_PORT=8971 python -m tonearm \
-            > /tmp/mock-server.log 2>&1 &
-          for i in $(seq 1 60); do
-            curl -sf http://127.0.0.1:8971/health > /dev/null && break
-            sleep 0.5
-          done
-          curl -sf http://127.0.0.1:8971/openapi.json > /tmp/openapi.json
+          # The server is Rust now and does not expose an OpenAPI endpoint.
+          # api/openapi.json is the contract snapshot checked in the repo.
+          cp api/openapi.json /tmp/openapi.json
           SCHEMA_VERSION=$(python -c "import json;print(json.load(open('/tmp/openapi.json'))['info']['version'])")
           echo "CLIENT_VERSION=$SCHEMA_VERSION" >> "$GITHUB_ENV"
-          echo "schema dumped — version $SCHEMA_VERSION"
+          echo "schema loaded — version $SCHEMA_VERSION"
 
       - name: Generate TypeScript client (types + path functions)
         run: |
