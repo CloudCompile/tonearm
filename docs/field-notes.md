@@ -20,62 +20,33 @@ have to rediscover them:
   contrast, is virtualized and will lie to any scraper that trusts what's
   rendered.
 * <a id="note-playlist-track-removal-and-reorder-are-one-call"></a>**Playlist track removal and reorder are one call.** `DELETE …/tracks`
-  always 400s ("No mode supplied" — nobody knows what mode is). Instead,
-  `PUT` the *entire* ordered library-id list: omitted tracks are removed,
-  a different order is a reorder. Catalog ids don't work here — only
-  `library-songs` ids.
-* **Adding a catalog song to a library playlist silently adds it to your
-  library.** Deleting the playlist does not undo that.
-* **Library adds are 202-async** — the song appears (and can create a
-  library-album row for its single) a few seconds later. Verify with a
-  retried read, not the response code.
+  always 400s. Instead, `PUT` the *entire* ordered library-id list: omitted
+  tracks are removed, a different order is a reorder. Catalog ids don't work
+  here — only `library-songs` ids.
 * <a id="note-ratings-like-or-nothing"></a>**Ratings: like or nothing.** `PUT /v1/me/ratings/songs/{id}` with
-  `{"value": 1}` = like; `DELETE` clears. A dislike value is *accepted*
-  but silently stores as 1 — so tonearm doesn't expose it.
-* <a id="note-a-heart-is-a-rating"></a>**A heart IS a rating.** Favoriting a song is just `value: 1` on the
-  ratings endpoint — so `DELETE` on a rating *removes a heart the user
-  set*. Never clear a rating "to verify"; read the prior value first.
-  (This bit us once: a test cleared a pre-existing favorite.)
-* <a id="note-no-favorites-sync-needed"></a>**No favorites sync needed.** Apple auto-collects hearts into a
-  "Favorite Songs" library playlist within seconds of hearting, and
-  un-hearts leave just as fast. tonearm only reads it.
-* **MusicKit memoizes `api.music` GETs** — a read right after a mutation
-  returns the stale cached response, and cache-busting with `_=` gets
-  rejected ("Parameter '_' is not allowed"). tonearm reads via raw
+  `{"value": 1}` = like; `DELETE` clears. A dislike value is *accepted* but
+  silently stores as 1 — so tonearm doesn't expose it.
+* <a id="note-a-heart-is-a-rating"></a>**A heart IS a rating.** Clearing a rating removes a heart the user set.
+  Never clear a rating "to verify"; read the prior value first.
+* **MusicKit memoizes `api.music` GETs** — reads right after a mutation can
+  be stale, and `_=` cache-busting is rejected. tonearm reads via raw
   token-injected fetches instead.
-* <a id="note-apples-next-links-drop-the-limit-param"></a>**Apple's `next` links drop the `limit` param.** Follow them as-is and
-  every page after the first silently shrinks to 25 rows — and a naive
-  page cap makes you believe the library ends long before it does
-  (tonearm's author thought 1,325 songs; the truth was 9,045). tonearm
-  re-applies the original limit on every page.
-* **`match=` is a MusicKit-client-only extension** — the raw amp-api
-  rejects it (400 "Parameter 'match' is not allowed"). Filter locally.
-* **A favorite toggle for songs without a catalog page** (odd uploads /
-  region-blocked entries) is only reachable through the library-keyed form.
-* **Empty playlists 404 on their tracks relationship** ("No related
-  resources found") — Apple says 'no tracks' by saying 'not found'.
-* <a id="note-album-adds-are-half-real"></a>**Album adds are half-real.** `POST /v1/me/library?ids[albums]=…` 202s,
-  the songs usually materialize, the library-album container row often
-  never does. Verify what actually landed.
-* <a id="note-leaked-tabs-zombify-chrome"></a>**Leaked tabs zombify Chrome.** Dozens of automation tabs → renderers stop
-  answering → evals hang for the full socket timeout. tonearm reuses a single
-  tab and closes sockets with a short timeout on purpose.
-* <a id="note-a-stalled-renderer-stalls-evals"></a>**A stalled renderer stalls evals.** Under heavy parallel load Apple's page
-  can stop answering `Runtime.evaluate` for ~60s (it recovers on its own).
-  tonearm's CDP layer is built for that: reconnects are flat (never recursive —
-  a recursive reconnect once starved the whole thread pool, `/health` with
-  it), every eval is hard-bounded, lock waiters fast-fail with 502 instead of
-  queueing behind a zombie eval, and SSE clients ride out stalls with backoff
-  instead of dropping. Expect a burst of 502s, then full recovery — not a hang.
-* <a id="note-the-watchdog-heals-while-youre-idle"></a>**The watchdog heals while you're idle.** A background pinger touches the
-  tab every 20s (`/health` carries its snapshot). Only 3 *consecutive* failed
-  pings (~60s — the length of a recoverable stall) count as a dead tab; then
-  it recycles and hot-reconnects, so the first call after a zombie event
-  succeeds instead of failing. Disable with `TONEARM_WATCHDOG=0`.
-* <a id="note-apples-rate-limit-is-honored-with-hard-limits-of-its-own"></a>**Apple's rate limit is honored, with hard limits of its own.** A 429 on a
-  GET retries up to twice, sleeping `min(Retry-After, 5s)` — outside the
-  browser lock, so other callers proceed while we wait. Mutations never
-  auto-retry: a wrong-key favorites DELETE returns `204` and does NOTHING,
-  so a blind retry would just mask state (verify externally instead). And
-  only HTTP 200s are ever cached — a cached 404/429 would serve a
-  not-yet-applied snapshot across Apple's async mutation window.
+* <a id="note-apples-next-links-drop-the-limit-param"></a>**Apple's `next` links drop the `limit` param.** tonearm re-applies the
+  original limit on every page.
+* **`match=` is a MusicKit-client-only extension** — the raw amp-api rejects
+  it (400). Filter locally.
+* **Empty playlists 404 on their tracks relationship** ("No related resources
+  found") — Apple says 'no tracks' by saying 'not found'.
+* <a id="note-album-adds-are-half-real"></a>**Album adds are half-real.** `POST /v1/me/library?ids[albums]=…` 202s; the
+  songs usually materialize, the library-album container row often never does.
+  Verify what actually landed.
+* <a id="note-leaked-tabs-zombify-chrome"></a>**Leaked tabs zombify Chrome.** tonearm reuses a single tab and closes
+  sockets with a short timeout on purpose.
+* <a id="note-a-stalled-renderer-stalls-evals"></a>**A stalled renderer stalls evals.** Every eval is hard-bounded, lock
+  waiters fast-fail with 502, and SSE clients ride out stalls with backoff.
+* <a id="note-the-watchdog-heals-while-youre-idle"></a>**The watchdog heals while you're idle.** Only 3 consecutive failed pings
+  count as a dead tab; then it recycles and hot-reconnects. Disable with
+  `TONEARM_WATCHDOG=0`.
+* <a id="note-apples-rate-limit-is-honored"></a>**Apple's rate limit is honored.** A 429 on a GET retries up to twice,
+  sleeping `min(Retry-After, 5s)`; mutations never auto-retry; only HTTP 200s
+  are ever cached.

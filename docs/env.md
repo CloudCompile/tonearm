@@ -6,48 +6,38 @@ Every knob, its default, and what it does. Set as a plain environment
 variable (or a compose env file).
 
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `TONEARM_PROFILE` | `~/.config/tonearm/chrome-profile` | Chrome profile used for your session |
-| `TONEARM_CDP_URL` | `http://127.0.0.1:9222` | Chrome debug endpoint (attach or launch) |
-| `TONEARM_AUTO_CHROME` | `1` | launch Chrome automatically if not reachable |
-| `TONEARM_HEADLESS` | `1` | headless chrome (set `0` for audible playback) |
-| `TONEARM_HOST` / `TONEARM_PORT` | `127.0.0.1` / `8188` | bind address |
-| `TONEARM_API_KEY` | `~/.config/tonearm/master-key.txt` | the MASTER key — full access, never rate-limited. The environment variable wins; the fallback file must be private (`chmod 600`). Scoped keys for friends live in the keys file (below) |
-| `TONEARM_KEYS_FILE` | next to the store db | the multi-key registry (0600 JSON, hashes only) |
-| `TONEARM_SSE_CAP` | `3` | concurrent live-stream connections per scoped key |
-| `TONEARM_STRICT_BIND` | `0` | make a non-localhost bind **without** a master key (environment or private fallback file) fatal instead of a loud warning (default warn-only — inside a container, binding `0.0.0.0` is normal; the port mapping is the boundary) |
-| `TONEARM_ENABLE_WRITES` | `0` | unlocks favorite/playlist mutations |
-| `TONEARM_CACHE` / `TONEARM_CACHE_TTL` | `1` / `30` | read cache for amp-api GETs (single-flight coalesced; catalog 10×, favorites/ratings capped at 10s; mutations bust everything and open an 8s no-cache grace window — see `tonearm/cache.py`) |
-| `TONEARM_FAV_PLAYLIST` | `Favorite Songs` | name of the favorites auto-playlist |
-| `TONEARM_AUDIO` | `0` | stream the actual audio at `/api/audio/stream.mp3` |
-| `TONEARM_AUDIO_DISPLAY` | `:2` | virtual display for audible chrome |
-| `TONEARM_AUDIO_SINK` | `tonearm_audio` | private pulse sink to capture |
-| `TONEARM_AUDIO_BITRATE` | `160k` | mp3 bitrate of the audio stream |
-| `TONEARM_STORE` | `0` | local sqlite store: play archive, library snapshots, diff/stats (`/api/history/…`, `/api/library/diff`) |
-| `TONEARM_STORE_PATH` | `/data/tonearm.db` in docker, else `~/.local/share/tonearm/` | where the store db lives |
-| `TONEARM_STORE_SYNC_INTERVAL` | `21600` | seconds between library snapshot walks (single-flight, stall-gated) |
-| `TONEARM_EXPORT_INTERVAL` | `0` | seconds between scheduled full exports (`0` = off); atomic writes to `TONEARM_EXPORT_DIR` |
-| `TONEARM_EXPORT_KEEP` | `7` | keep the newest N scheduled exports, prune older |
-| `TONEARM_MOCK` | `0` | **mock mode** — serve the whole API from seeded synthetic fixtures; no Apple account, no Chrome, no network |
-| `TONEARM_DISCORD` | `0` | Discord Rich Presence (needs a local Discord client) — requires `TONEARM_DISCORD_CLIENT_ID` |
-| `TONEARM_LASTFM` | `0` | Last.fm scrobbler (needs `TONEARM_STORE=1`; auth via `python -m tonearm.lastfm`) |
-| `TONEARM_WEBHOOKS` | `0` | outbound webhooks: manage via `/api/webhooks`, retries with backoff, HMAC signing |
-| `TONEARM_WEBHOOKS_FILE` | next to the store db | where the hook list lives (0600 JSON) |
-| `TONEARM_WEBHOOK_ATTEMPTS` | `5` | max delivery attempts per hook (2s/10s/30s/120s/600s backoff; 4xx dead-letters) |
-| `TONEARM_WEBHOOK_TIMEOUT` | `10` | per-attempt HTTP timeout, seconds |
-| `TONEARM_WEBHOOK_PARK_AFTER` / `TONEARM_WEBHOOK_PARK_S` | `3` / `900` | park a URL after N consecutive dead letters for this many seconds |
-| `TONEARM_DIGEST_INTERVAL` | `0` | seconds between scheduled `sweep.digest` webhooks (`0` = off; needs `TONEARM_WEBHOOKS=1`) |
-| `TONEARM_WATCHER` | `0` | new-release watcher: poll library artists, emit `release.found` on a newer album (**verify-live gate** — mapping strategy unverified, see ROADMAP) |
-| `TONEARM_WATCHER_INTERVAL` | `86400` | seconds between watcher passes (daily) |
-| `TONEARM_WATCHER_MAX_ARTISTS` | `100` | catalog lookups per pass (mappings cached; later passes rotate) |
-| `TONEARM_WATCHER_PLAYLIST` | *(unset)* | auto-add a found release's tracks to this playlist (needs `TONEARM_ENABLE_WRITES=1` too) |
-| `TONEARM_PARTY` | `0` | invite-only listening party queue; requires `TONEARM_STORE=1`; guests use separate keys limited to catalog search, suggestions, votes, and live party audio |
-| `TONEARM_SMARTLIST_INTERVAL` | `0` | seconds between smart-playlist re-evaluate + sync sweeps (`0` = manual refresh only; needs `TONEARM_STORE=1`) |
-| `TONEARM_SMARTLIST_MIN_REFRESH` | `300` | floor on a single list's materialization cadence (a full-list PUT rebuilds it) |
-| `TONEARM_JELLYFIN_URL` / `TONEARM_JELLYFIN_API_KEY` | *(unset)* | opt-in Jellyfin metadata bridge (#185): enrich the store's rows with genres/duration/path; `POST /api/bridge/sync` |
-| `TONEARM_PLEX_URL` / `TONEARM_PLEX_TOKEN` | *(unset)* | opt-in Plex metadata bridge (#185), same surface as Jellyfin |
-| `TONEARM_BRIDGE_TIMEOUT` | `15` | per-request timeout for the Jellyfin/Plex bridge, seconds |
-|  |  | **Party API:** With `TONEARM_PARTY=1` and `TONEARM_STORE=1`, a host creates an invite via `POST /api/party`; guests join at `/party/join?invite=…`, search catalog songs, suggest and vote, and can listen to the host's live stream. Guest keys are party-only. Host API write authentication is required to moderate, rotate invites, and close a party. |
+All settings are environment variables. Defaults keep writes, audio, store, webhooks, scheduled jobs, watcher and smartlist schedulers **off**.
 
-Party setup requires both `TONEARM_STORE=1` and `TONEARM_PARTY=1`. Start with `/party`; host creates an invite using a write-capable API key. Guests join with invite URL, then use party-only credentials for song search, suggestions, and voting. Host stream audio is available through the same party page. Invite rotation revokes all current guest tokens; parties cap at 20 guests, 100 queued songs, 10 votes per guest, and one guest write every 2 seconds. The steerer checks the host's queue before inserting the vote leader near the end of a track; it won't interrupt or jump an already populated queue.
+| Variable | Default | Purpose |
+|---|---|---|
+| `TONEARM_HOST` / `TONEARM_PORT` | `127.0.0.1` / `8188` | Bind address |
+| `TONEARM_API_KEY` | computed from `~/.config/tonearm/master-key.txt` | Master API key; empty = keyless |
+| `TONEARM_STRICT_BIND` | `0` | Make non-loopback keyless bind fatal |
+| `TONEARM_PROFILE` | `~/.config/tonearm/chrome-profile` | Dedicated Chrome user-data-dir |
+| `TONEARM_CDP_URL` | `http://127.0.0.1:9222` | Chrome DevTools endpoint |
+| `TONEARM_AUTO_CHROME` / `TONEARM_CHROME_BIN` / `TONEARM_HEADLESS` | `1` / `google-chrome` / `1` | Chrome launch policy |
+| `TONEARM_CHROME_EXTRA` | empty | Extra Chrome arguments |
+| `TONEARM_ENABLE_WRITES` | `0` | Gate all mutations and restore/sweep execution |
+| `TONEARM_FAV_PLAYLIST` | `Favorite Songs` | Auto-synced favorites playlist name |
+| `TONEARM_WATCHDOG` / `_INTERVAL` / `_TRIES` | `1` / `60` / `3` | Renderer liveness watchdog |
+| `TONEARM_AUDIO` / `_DISPLAY` / `_SINK` / `_BITRATE` | `0` / `:2` / `tonearm_audio` / `160k` | Pulse/Xvfb audio capture |
+| `TONEARM_AUDIO_LOUDNORM` / `TONEARM_AUDIO_JOIN_PAD` | `0` / `1` | Loudness normalization and join alignment |
+| `TONEARM_STORE` / `TONEARM_STORE_PATH` | `0` / platform data dir | SQLite history + library snapshots |
+| `TONEARM_STORE_SYNC_INTERVAL` / `TONEARM_STORE_HISTORY_MAX` | `21600` / `200000` | Snapshot cadence and play-row cap |
+| `TONEARM_PARTY` / `TONEARM_PUBLIC_URL` | `0` / empty | Party mode and absolute invite origin |
+| `TONEARM_KEYS_FILE` | `keys.json` beside store | Scoped key registry |
+| `TONEARM_WEBHOOKS` / `_ATTEMPTS` / `_TIMEOUT` | `0` / `5` / `10` | Webhook delivery worker |
+| `TONEARM_WEBHOOK_PARK_AFTER` / `_PARK_S` | `3` / `900` | Dead-letter URL parking |
+| `TONEARM_WEBHOOKS_ALLOW_PRIVATE` | `0` | Allow LAN/loopback webhook receivers |
+| `TONEARM_WEBHOOKS_FILE` | `webhooks.json` beside store | Hook registry file |
+| `TONEARM_DIGEST_INTERVAL` | `0` | Dry-run sweep digest cadence |
+| `TONEARM_WATCHER` / `_INTERVAL` / `_MAX_ARTISTS` / `_PLAYLIST` | `0` / `86400` / `100` / empty | New-release watcher |
+| `TONEARM_SMARTLIST_INTERVAL` / `_MIN_REFRESH` | `0` / `300` | Smart-playlist scheduler |
+| `TONEARM_JELLYFIN_URL` / `_API_KEY` | empty | Jellyfin metadata bridge |
+| `TONEARM_PLEX_URL` / `_TOKEN` | empty | Plex metadata bridge |
+| `TONEARM_BRIDGE_TIMEOUT` | `15` | Bridge HTTP timeout |
+| `TONEARM_MOCK` | `0` | Seeded offline fixtures |
+| `TONEARM_EXPORT_INTERVAL` / `_KEEP` / `_DIR` | `0` / `7` / data dir | Scheduled exports |
+| `TONEARM_CACHE` / `TONEARM_CACHE_TTL` | `1` / `30` | Read TTL cache and mutation grace window |
+| `TONEARM_SSE_CAP` | `3` | Concurrent SSE connections per scoped key |
+| `TONEARM_DISCORD*` / `TONEARM_LASTFM*` | `0` / empty | Reserved integration configuration |

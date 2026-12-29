@@ -85,7 +85,7 @@ tonearm keys revoke friend
 
 The raw key is printed once at creation; only its hash is stored. Keys are picked up without restarting the server.
 
-## Configuration
+## Configuration (env vars)
 
 All settings are environment variables. Defaults keep writes, audio, store, webhooks, scheduled jobs, watcher and smartlist schedulers **off**.
 
@@ -122,6 +122,53 @@ All settings are environment variables. Defaults keep writes, audio, store, webh
 | `TONEARM_CACHE` / `TONEARM_CACHE_TTL` | `1` / `30` | Read TTL cache and mutation grace window |
 | `TONEARM_SSE_CAP` | `3` | Concurrent SSE connections per scoped key |
 | `TONEARM_DISCORD*` / `TONEARM_LASTFM*` | `0` / empty | Reserved integration configuration |
+
+## Field notes (the parts the docs won't tell you)
+
+Things learned by driving a real account — encoded in the code so you don't
+have to rediscover them:
+
+* **Top-level JS declarations leak.** Chrome keeps `const`/`let` from previous
+  `Runtime.evaluate` calls; a redeclaration throws and kills your loop. Always
+  IIFE-wrap evals.
+* **The favorites endpoint is key-sensitive.** Catalog songs unfavorite via
+  `ids[songs]=<catalogId>`, but some library tracks are keyed by their
+  *library* id: `ids[library-songs]=i.XXX`. A wrong-key `DELETE` still returns
+  `204` — silently doing nothing. Always verify with a fresh read.
+* **Library playlists paginate via `next` links**; the web UI's DOM, by
+  contrast, is virtualized and will lie to any scraper that trusts what's
+  rendered.
+* **Playlist track removal and reorder are one call.** `DELETE …/tracks`
+  always 400s. Instead, `PUT` the *entire* ordered library-id list: omitted
+  tracks are removed, a different order is a reorder. Catalog ids don't work
+  here — only `library-songs` ids.
+* **Ratings: like or nothing.** `PUT /v1/me/ratings/songs/{id}` with
+  `{"value": 1}` = like; `DELETE` clears. A dislike value is *accepted* but
+  silently stores as 1 — so tonearm doesn't expose it.
+* **A heart IS a rating.** Clearing a rating removes a heart the user set.
+  Never clear a rating "to verify"; read the prior value first.
+* **MusicKit memoizes `api.music` GETs** — reads right after a mutation can
+  be stale, and `_=` cache-busting is rejected. tonearm reads via raw
+  token-injected fetches instead.
+* **Apple's `next` links drop the `limit` param.** tonearm re-applies the
+  original limit on every page.
+* **`match=` is a MusicKit-client-only extension** — the raw amp-api rejects
+  it (400). Filter locally.
+* **Empty playlists 404 on their tracks relationship** ("No related resources
+  found") — Apple says 'no tracks' by saying 'not found'.
+* **Album adds are half-real.** `POST /v1/me/library?ids[albums]=…` 202s; the
+  songs usually materialize, the library-album container row often never does.
+  Verify what actually landed.
+* **Leaked tabs zombify Chrome.** tonearm reuses a single tab and closes
+  sockets with a short timeout on purpose.
+* **A stalled renderer stalls evals.** Every eval is hard-bounded, lock
+  waiters fast-fail with 502, and SSE clients ride out stalls with backoff.
+* **The watchdog heals while you're idle.** Only 3 consecutive failed pings
+  count as a dead tab; then it recycles and hot-reconnects. Disable with
+  `TONEARM_WATCHDOG=0`.
+* **Apple's rate limit is honored.** A 429 on a GET retries up to twice,
+  sleeping `min(Retry-After, 5s)`; mutations never auto-retry; only HTTP 200s
+  are ever cached.
 
 ## Development and tests
 
