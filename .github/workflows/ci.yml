@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 jobs:
-  rust:
+  smoke:
     runs-on: ubuntu-latest
     env:
       CARGO_BUILD_JOBS: 4
